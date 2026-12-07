@@ -15,9 +15,17 @@ import Foundation
 /// `{"type":"damaged","side":"opponent","amount":42,...}`) so event logs can
 /// be stored or sent to another process.
 public enum Event: Sendable, Codable {
-    /// A side starts its action. Always the first event of an action, even
-    /// when the move then fails.
+    /// A side starts its action. Always the first event of a move action,
+    /// even when the move then fails.
     case used(Side, moveName: String)
+    /// `side`'s trainer used `itemName` (its PokeAPI name) from the bag: the
+    /// first event of an item action. Followed by the item's effects
+    /// (``healed(_:amount:)``, ``statusCured(_:_:)``,
+    /// ``statChanged(_:stat:delta:)``), or by ``failed(_:)`` when it had
+    /// none.
+    case usedItem(Side, itemName: String)
+    /// An item cured `side` of `status`.
+    case statusCured(Side, Status)
     case missed(Side)
     /// HP lost by `side`. `effectiveness` is the type multiplier (use
     /// it for "super effective" messages). An `amount` and
@@ -33,6 +41,8 @@ public enum Event: Sendable, Codable {
     /// Damage the attacker takes from its own move (negative drain).
     case recoil(Side, amount: Int)
     /// The side spent its action recharging after a move like Hyper Beam.
+    /// Follows ``used(_:moveName:)``, or stands alone when an item was
+    /// chosen for the recharge turn (the item isn't used).
     case recharging(Side)
     case wokeUp(Side)
     case fastAsleep(Side)
@@ -48,7 +58,8 @@ public enum Event: Sendable, Codable {
     /// ``used(_:moveName:)``, because the move is never used.
     case flinched(Side)
     /// `side`'s move failed: Fake Out after the first turn, or Dream Eater
-    /// against a target that isn't asleep.
+    /// against a target that isn't asleep. After ``usedItem(_:itemName:)``,
+    /// the item had no effect; on its own, the item wasn't in the bag.
     case failed(Side)
     /// A multi-hit move hit `side` `count` times. Follows that move's single
     /// ``damaged(_:amount:effectiveness:crit:)`` event, which carries the
@@ -69,6 +80,8 @@ public enum Event: Sendable, Codable {
     public var mirrored: Event {
         switch self {
         case .used(let s, let m): .used(s.opposite, moveName: m)
+        case .usedItem(let s, let i): .usedItem(s.opposite, itemName: i)
+        case .statusCured(let s, let st): .statusCured(s.opposite, st)
         case .missed(let s): .missed(s.opposite)
         case .damaged(let s, let a, let e, let c): .damaged(s.opposite, amount: a, effectiveness: e, crit: c)
         case .statusApplied(let s, let st): .statusApplied(s.opposite, st)
@@ -94,7 +107,7 @@ public enum Event: Sendable, Codable {
     // MARK: - Codable
 
     private enum CodingKeys: String, CodingKey {
-        case type, side, moveName, amount, effectiveness, crit, status, stat, delta, winner, count
+        case type, side, moveName, itemName, amount, effectiveness, crit, status, stat, delta, winner, count
     }
 
     public init(from decoder: Decoder) throws {
@@ -103,6 +116,10 @@ public enum Event: Sendable, Codable {
         switch type {
         case "used":
             self = .used(try c.decode(Side.self, forKey: .side), moveName: try c.decode(String.self, forKey: .moveName))
+        case "usedItem":
+            self = .usedItem(try c.decode(Side.self, forKey: .side), itemName: try c.decode(String.self, forKey: .itemName))
+        case "statusCured":
+            self = .statusCured(try c.decode(Side.self, forKey: .side), try c.decode(Status.self, forKey: .status))
         case "missed":
             self = .missed(try c.decode(Side.self, forKey: .side))
         case "damaged":
@@ -166,6 +183,14 @@ public enum Event: Sendable, Codable {
             try c.encode("used", forKey: .type)
             try c.encode(side, forKey: .side)
             try c.encode(moveName, forKey: .moveName)
+        case .usedItem(let side, let itemName):
+            try c.encode("usedItem", forKey: .type)
+            try c.encode(side, forKey: .side)
+            try c.encode(itemName, forKey: .itemName)
+        case .statusCured(let side, let status):
+            try c.encode("statusCured", forKey: .type)
+            try c.encode(side, forKey: .side)
+            try c.encode(status, forKey: .status)
         case .missed(let side):
             try c.encode("missed", forKey: .type)
             try c.encode(side, forKey: .side)

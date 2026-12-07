@@ -8,6 +8,8 @@ struct EventMirroringTests {
     /// One of every case, each happening to the player.
     static let events: [Event] = [
         .used(.player, moveName: "tackle"),
+        .usedItem(.player, itemName: "potion"),
+        .statusCured(.player, .burn),
         .missed(.player),
         .damaged(.player, amount: 42, effectiveness: 2, crit: true),
         .statusApplied(.player, .burn),

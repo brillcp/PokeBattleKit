@@ -1,14 +1,15 @@
 import Foundation
 
 /// One device's half of a battle between two devices, with no networking:
-/// feed it this device's moves (``commit(_:)``) and the peer's turn
-/// messages (``receive(_:)``), and carry out the ``Step``s it returns.
+/// feed it this device's moves or items (`commit(_:)`) and the peer's
+/// turn messages (``receive(_:)``), and carry out the ``Step``s it returns.
 ///
 /// The host is authoritative, in lockstep:
-/// 1. Each side commits a move for the next turn number, which sends the
-///    peer a ``TurnMessage/moveCommitted(moveName:turnNumber:)``.
-/// 2. As soon as the host holds both moves for the same turn, it resolves
-///    the round with its ``BattleEngine``.
+/// 1. Each side commits a move or an item for the next turn number, which
+///    sends the peer a ``TurnMessage/moveCommitted(moveName:turnNumber:)``
+///    or ``TurnMessage/itemCommitted(itemName:turnNumber:)``.
+/// 2. As soon as the host holds both actions for the same turn, it
+///    resolves the round with its ``BattleEngine``.
 /// 3. The host sends ``TurnMessage/roundResolved(events:turnNumber:)``,
 ///    and both devices play the identical events (the guest mirrored, see
 ///    ``Event/mirrored``), so damage rolls and crits can't diverge.
@@ -51,20 +52,33 @@ public struct PeerBattle: Sendable {
     }
 
     public let role: Role
-    /// The latest turn this device committed a move for.
+    /// The latest turn this device committed an action for.
     public private(set) var turnNumber = 0
-    /// This device's move for ``turnNumber``, until the round resolves.
+    /// This device's action for ``turnNumber``, until the round resolves.
     /// Commit nothing else while it's set.
-    public private(set) var committedMove: Move?
+    public private(set) var committedAction: BattleAction<Move>?
+
+    /// The committed action's move, if it's a move.
+    public var committedMove: Move? {
+        if case .move(let move)? = committedAction { return move }
+        return nil
+    }
 
     /// Host only.
     private var engine: BattleEngine?
     private let peerMoves: [Move]
-    private var peerMoveName: String?
+    private var peerAction: PeerAction?
+
+    /// What the peer committed, by name, until the host resolves it.
+    fileprivate enum PeerAction {
+        case move(String)
+        case item(String)
+    }
 
     /// - Parameters:
-    ///   - state: The battle from this device's side (its own combatant is
-    ///     the ``BattleState/player``).
+    ///   - state: The battle from this device's side (its own combatant and
+    ///     bag are the player's). The host only accepts the peer's items
+    ///     from ``BattleState/opponentBag``.
     ///   - typeChart: Used by the host's engine.
     ///   - peerMoves: The peer's loadout, from its challenge. The host only
     ///     accepts the peer's moves from this list.
@@ -78,13 +92,22 @@ public struct PeerBattle: Sendable {
     /// that reduced the events itself; `nil` on the guest.
     public var hostState: BattleState? { engine?.state }
 
-    /// Commit this device's move for the next turn. Returns nothing if a
-    /// move is already committed.
-    public mutating func commit(_ move: Move) -> [Step] {
-        guard committedMove == nil else { return [] }
+    /// Commit this device's action for the next turn. Returns nothing if an
+    /// action is already committed.
+    public mutating func commit(_ action: BattleAction<Move>) -> [Step] {
+        guard committedAction == nil else { return [] }
         turnNumber += 1
-        committedMove = move
-        return [.send(.moveCommitted(moveName: move.name, turnNumber: turnNumber))] + resolveIfReady()
+        committedAction = action
+        let message: TurnMessage = switch action {
+        case .move(let move): .moveCommitted(moveName: move.name, turnNumber: turnNumber)
+        case .item(let item): .itemCommitted(itemName: item.name, turnNumber: turnNumber)
+        }
+        return [.send(message)] + resolveIfReady()
+    }
+
+    /// Commit this device's move for the next turn.
+    public mutating func commit(_ move: Move) -> [Step] {
+        commit(.move(move))
     }
 
     /// Handle a turn message from the peer. Stale, out-of-order and
@@ -92,16 +115,12 @@ public struct PeerBattle: Sendable {
     public mutating func receive(_ message: TurnMessage) -> [Step] {
         switch message {
         case .moveCommitted(let name, let turn):
-            // The peer's move for the turn this device committed, or for the
-            // next one when the peer committed first.
-            guard turn == (committedMove == nil ? turnNumber + 1 : turnNumber) else { return [] }
-            let prompt: [Step] = committedMove == nil ? [.peerCommitted] : []
-            guard role == .host else { return prompt }
-            peerMoveName = name
-            return prompt + resolveIfReady()
+            return receivePeerAction(.move(name), turn: turn)
+        case .itemCommitted(let name, let turn):
+            return receivePeerAction(.item(name), turn: turn)
         case .roundResolved(let events, let turn):
-            guard role == .guest, committedMove != nil, turn == turnNumber else { return [] }
-            committedMove = nil
+            guard role == .guest, committedAction != nil, turn == turnNumber else { return [] }
+            committedAction = nil
             return [.play(events.map(\.mirrored))]
         case .battleEnded(let winner):
             guard role == .guest else { return [] }
@@ -113,19 +132,42 @@ public struct PeerBattle: Sendable {
 // MARK: - Private
 
 private extension PeerBattle {
-    /// Host: resolves the round once both moves for the turn are in.
+    /// The peer's action for the turn this device committed, or for the
+    /// next one when the peer committed first.
+    mutating func receivePeerAction(_ action: PeerAction, turn: Int) -> [Step] {
+        guard turn == (committedAction == nil ? turnNumber + 1 : turnNumber) else { return [] }
+        let prompt: [Step] = committedAction == nil ? [.peerCommitted] : []
+        guard role == .host else { return prompt }
+        peerAction = action
+        return prompt + resolveIfReady()
+    }
+
+    /// The peer's action as the engine takes it: a move from its loadout,
+    /// or a supported item it still has in its bag. `nil` otherwise.
+    func resolvedPeerAction(engine: BattleEngine) -> BattleAction<Move>? {
+        switch peerAction {
+        case .move(let name):
+            return peerMoves.first { $0.name == name }.map { .move($0) }
+        case .item(let name):
+            guard engine.state.opponentBag.count(of: name) > 0, let item = BattleItem.named(name) else { return nil }
+            return .item(item)
+        case nil:
+            return nil
+        }
+    }
+
+    /// Host: resolves the round once both actions for the turn are in.
     /// Messages go first, so both devices play the round together.
     mutating func resolveIfReady() -> [Step] {
         guard role == .host,
-              let ownMove = committedMove,
-              let name = peerMoveName,
-              let peerMove = peerMoves.first(where: { $0.name == name }),
-              var engine
+              let ownAction = committedAction,
+              var engine,
+              let peer = resolvedPeerAction(engine: engine)
         else { return [] }
-        let events = engine.resolveRound(playerMove: ownMove, opponentMove: peerMove)
+        let events = engine.resolveRound(player: ownAction, opponent: peer)
         self.engine = engine
-        committedMove = nil
-        peerMoveName = nil
+        committedAction = nil
+        peerAction = nil
         var steps: [Step] = [.send(.roundResolved(events: events, turnNumber: turnNumber))]
         if case .ended(let winner)? = events.last {
             steps.append(.send(.battleEnded(winner: winner)))

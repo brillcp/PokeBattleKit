@@ -1,18 +1,22 @@
 import Foundation
 
-/// A fighter and the names of its chosen moves, sent by each side before a
-/// battle between two devices. Only move names cross the wire; each device
-/// rebuilds the ``Move`` values from its own catalogue.
+/// A fighter, the names of its chosen moves and its bag, sent by each side
+/// before a battle between two devices. Only move names cross the wire;
+/// each device rebuilds the ``Move`` values from its own catalogue.
 ///
 /// `Fighter` is the host app's own summary of a Pokémon (it needs at least
 /// what ``Combatant`` is built from, and can add sprites or cries).
 public struct ChallengePayload<Fighter: Codable & Sendable>: Codable, Sendable {
     public let pokemon: Fighter
     public let moveNames: [String]
+    /// The items this side brings; the host only accepts the peer's items
+    /// from it.
+    public let bag: BattleBag
 
-    public init(pokemon: Fighter, moveNames: [String]) {
+    public init(pokemon: Fighter, moveNames: [String], bag: BattleBag = .empty) {
         self.pokemon = pokemon
         self.moveNames = moveNames
+        self.bag = bag
     }
 }
 
@@ -22,6 +26,9 @@ public enum TurnMessage: Codable, Sendable {
     /// A side committed its move for turn `turnNumber`. Sent by both sides;
     /// the host resolves the round once it holds both.
     case moveCommitted(moveName: String, turnNumber: Int)
+    /// A side committed to using an item (its PokeAPI name) for turn
+    /// `turnNumber`, instead of a move.
+    case itemCommitted(itemName: String, turnNumber: Int)
     /// The host's resolved events for turn `turnNumber`, from the host's
     /// perspective.
     case roundResolved(events: [Event], turnNumber: Int)
@@ -32,11 +39,11 @@ public enum TurnMessage: Codable, Sendable {
     // MARK: - Codable
 
     private enum CodingKeys: String, CodingKey {
-        case type, moveName, turnNumber, events, winner
+        case type, moveName, itemName, turnNumber, events, winner
     }
 
     /// The `type` strings this enum encodes, for ``BattleMessage`` to route.
-    static let types: Set<String> = ["moveCommitted", "roundResolved", "battleEnded"]
+    static let types: Set<String> = ["moveCommitted", "itemCommitted", "roundResolved", "battleEnded"]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -45,6 +52,11 @@ public enum TurnMessage: Codable, Sendable {
         case "moveCommitted":
             self = .moveCommitted(
                 moveName: try c.decode(String.self, forKey: .moveName),
+                turnNumber: try c.decode(Int.self, forKey: .turnNumber)
+            )
+        case "itemCommitted":
+            self = .itemCommitted(
+                itemName: try c.decode(String.self, forKey: .itemName),
                 turnNumber: try c.decode(Int.self, forKey: .turnNumber)
             )
         case "roundResolved":
@@ -65,6 +77,10 @@ public enum TurnMessage: Codable, Sendable {
         case .moveCommitted(let name, let turn):
             try c.encode("moveCommitted", forKey: .type)
             try c.encode(name, forKey: .moveName)
+            try c.encode(turn, forKey: .turnNumber)
+        case .itemCommitted(let name, let turn):
+            try c.encode("itemCommitted", forKey: .type)
+            try c.encode(name, forKey: .itemName)
             try c.encode(turn, forKey: .turnNumber)
         case .roundResolved(let events, let turn):
             try c.encode("roundResolved", forKey: .type)

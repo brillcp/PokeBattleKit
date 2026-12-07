@@ -68,6 +68,26 @@ for event in events {
 }
 ```
 
+### Items
+
+Each side can bring a bag of items (`BattleBag`, any number of each) and use one instead of a move, up to `BattleRules.itemsPerBattle` (3 by default; pass it to `BattleState` as `itemUseLimit`) per battle. `BattleItem.all` lists the supported items, by PokeAPI name: potions and other healing items, status cures and X items. Using an item takes the turn and happens before any move. Fixed heals scale with the battle's HP bar.
+
+```swift
+let state = BattleState(player: player, opponent: opponent,
+                        playerBag: BattleBag(["hyper-potion": 2, "full-heal": 1]),
+                        opponentBag: ItemStrategy.bag(for: .hard),
+                        itemUseLimit: BattleRules.standard.itemsPerBattle)
+var engine = BattleEngine(state: state, typeChart: PokeBattleKit.typeChart)
+
+let aiAction: BattleAction<Move> = ItemStrategy.pick(
+    attacker: engine.state.opponent, defender: engine.state.player,
+    bag: engine.state.opponentBag, itemUsesLeft: engine.state.itemUsesLeft(for: .opponent),
+    typeChart: PokeBattleKit.typeChart, difficulty: .hard
+).map { .item($0) } ?? .move(flamethrower)
+let events = engine.resolveRound(player: .item(BattleItem.named("hyper-potion")!), opponent: aiAction)
+// .usedItem, then .healed / .statusCured / .statChanged (or .failed)
+```
+
 ### Battles between two devices
 
 `PeerBattle` is one device's half of a two-device battle, with no networking of its own: the host runs the engine, and both devices play the host's resolved rounds, so rolls can't diverge. Each device sees the battle from its own side. Feed it this device's moves and the peer's messages, and carry out the steps it returns; `BattleMessage<Fighter>` is the whole wire format (greeting, challenge exchange, turns), generic over your app's fighter summary, to send over any transport:

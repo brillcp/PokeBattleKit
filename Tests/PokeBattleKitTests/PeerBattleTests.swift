@@ -27,18 +27,18 @@ struct PeerBattleTests {
         var guestPlayed: [Event] = []
         var guestEnded: [Side?] = []
 
-        init(hostHP: Int = 100, guestHP: Int = 100) {
+        init(hostHP: Int = 100, guestHP: Int = 100, guestBag: BattleBag = .empty) {
             let hostFighter = Combatant(pokemon: EngineTests.pokemon(name: "Host", hp: hostHP, speed: 90), moves: [])
             let guestFighter = Combatant(pokemon: EngineTests.pokemon(name: "Guest", hp: guestHP, speed: 70), moves: [])
             host = PeerBattle(
                 role: .host,
-                state: BattleState(player: hostFighter, opponent: guestFighter),
+                state: BattleState(player: hostFighter, opponent: guestFighter, opponentBag: guestBag),
                 typeChart: EngineTests.chart,
                 peerMoves: [strike]
             )
             guest = PeerBattle(
                 role: .guest,
-                state: BattleState(player: guestFighter, opponent: hostFighter),
+                state: BattleState(player: guestFighter, opponent: hostFighter, playerBag: guestBag),
                 typeChart: EngineTests.chart,
                 peerMoves: [strike]
             )
@@ -46,6 +46,7 @@ struct PeerBattleTests {
 
         mutating func hostCommits() { run(host.commit(strike), from: .host) }
         mutating func guestCommits() { run(guest.commit(strike), from: .guest) }
+        mutating func guestUses(_ item: BattleItem) { run(guest.commit(.item(item)), from: .guest) }
 
         /// Carry out `steps` from one device, delivering its messages to the
         /// other straight away.
@@ -153,6 +154,29 @@ struct PeerBattleTests {
         #expect(pair.hostPlayed.count == played)
     }
 
+    @Test("The guest's item is resolved by the host and played on both devices")
+    func guestItem() throws {
+        var pair = Pair(guestBag: BattleBag(["x-attack": 1]))
+        pair.guestUses(BattleItem.named("x-attack")!)
+        pair.hostCommits()
+        guard case .usedItem(.opponent, let name)? = pair.hostPlayed.first else {
+            Issue.record("The guest's item goes first")
+            return
+        }
+        #expect(name == "x-attack")
+        #expect(try Self.json(pair.guestPlayed) == Self.json(pair.hostPlayed.map(\.mirrored)))
+        #expect(pair.host.hostState?.opponentBag.isEmpty == true)
+    }
+
+    @Test("The host only accepts items from the peer's bag")
+    func unknownPeerItem() {
+        var pair = Pair()
+        pair.hostCommits()
+        let steps = pair.host.receive(.itemCommitted(itemName: "full-restore", turnNumber: 1))
+        #expect(!steps.contains { if case .play = $0 { true } else { false } })
+        #expect(pair.host.committedAction != nil, "The round isn't resolved")
+    }
+
     @Test("The host only accepts moves from the peer's loadout")
     func unknownPeerMove() {
         var pair = Pair()
@@ -192,6 +216,8 @@ struct BattleMessageCodingTests {
         .challengeAccepted(ChallengePayload(pokemon: Fighter(name: "eevee"), moveNames: ["tackle", "bite"])),
         .challengeDeclined,
         .turn(.moveCommitted(moveName: "tackle", turnNumber: 1)),
+        .turn(.itemCommitted(itemName: "potion", turnNumber: 2)),
+        .challengeProposed(ChallengePayload(pokemon: Fighter(name: "pikachu"), moveNames: ["thunderbolt"], bag: BattleBag(["potion": 2]))),
         .turn(.roundResolved(events: [.used(.player, moveName: "tackle"), .ended(winner: .player)], turnNumber: 1)),
         .turn(.battleEnded(winner: .opponent)),
         .rematch,

@@ -56,8 +56,8 @@ public struct Combatant: Sendable, Codable {
     /// sleep, paralysis or flinching). Fake Out only works while it's 0.
     public internal(set) var turnsActive: Int = 0
     /// Set after a recharge move like Hyper Beam hits; the next action is
-    /// spent recharging.
-    var mustRecharge: Bool = false
+    /// spent recharging, so no move or item can be chosen for it.
+    public internal(set) var mustRecharge: Bool = false
 
     /// Creates a combatant at full HP with no status or stat stages.
     ///

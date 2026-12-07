@@ -6,6 +6,7 @@
 /// (``LoadoutStrategy``) and picks every move the way an app's AI would
 /// (``MoveStrategy/heuristicPick(attacker:defender:moves:typeChart:recentMoves:difficulty:using:)``
 /// followed by ``MoveStrategy/adjust(pick:attacker:defender:moves:typeChart:fallback:)``).
+/// A side with a bag first asks ``ItemStrategy`` whether to use an item.
 public enum BattleSimulator {
 
     /// One side of a simulated battle.
@@ -17,12 +18,21 @@ public enum BattleSimulator {
         public var difficulty: Difficulty
         /// Level override; `nil` uses the rules' level.
         public var level: Int?
+        /// Items this side can use; empty by default.
+        public var bag: BattleBag
 
-        public init(pokemon: P, movepool: [MoveSnapshot], difficulty: Difficulty = .fair, level: Int? = nil) {
+        public init(
+            pokemon: P,
+            movepool: [MoveSnapshot],
+            difficulty: Difficulty = .fair,
+            level: Int? = nil,
+            bag: BattleBag = .empty
+        ) {
             self.pokemon = pokemon
             self.movepool = movepool
             self.difficulty = difficulty
             self.level = level
+            self.bag = bag
         }
     }
 
@@ -75,23 +85,49 @@ public enum BattleSimulator {
         var engine = BattleEngine(
             state: BattleState(
                 player: Combatant(pokemon: player.pokemon, moves: playerMoves, rules: rules, level: player.level),
-                opponent: Combatant(pokemon: opponent.pokemon, moves: opponentMoves, rules: rules, level: opponent.level)
+                opponent: Combatant(pokemon: opponent.pokemon, moves: opponentMoves, rules: rules, level: opponent.level),
+                playerBag: player.bag,
+                opponentBag: opponent.bag,
+                itemUseLimit: rules.itemsPerBattle
             ),
             typeChart: typeChart
         )
         var history: [Side: [String]] = [:]
         for turn in 1...maxTurns {
-            let playerMove = pick(.player, engine: engine, history: history[.player] ?? [], difficulty: player.difficulty, typeChart: typeChart, using: &generator, onPick: onPick)
-            let opponentMove = pick(.opponent, engine: engine, history: history[.opponent] ?? [], difficulty: opponent.difficulty, typeChart: typeChart, using: &generator, onPick: onPick)
-            history[.player, default: []].append(playerMove.name)
-            history[.opponent, default: []].append(opponentMove.name)
-            for event in engine.resolveRound(playerMove: playerMove, opponentMove: opponentMove, using: &generator) {
+            let playerAction = action(.player, engine: engine, history: &history, difficulty: player.difficulty, typeChart: typeChart, using: &generator, onPick: onPick)
+            let opponentAction = action(.opponent, engine: engine, history: &history, difficulty: opponent.difficulty, typeChart: typeChart, using: &generator, onPick: onPick)
+            for event in engine.resolveRound(player: playerAction, opponent: opponentAction, using: &generator) {
                 if case .ended(let winner) = event {
                     return Result(winner: winner, turns: turn, playerLoadout: playerMoves, opponentLoadout: opponentMoves, finalState: engine.state)
                 }
             }
         }
         return Result(winner: nil, turns: maxTurns, playerLoadout: playerMoves, opponentLoadout: opponentMoves, finalState: engine.state)
+    }
+
+    /// An item from ``ItemStrategy`` if it picks one, otherwise a move
+    /// (recorded in `history`).
+    private static func action(
+        _ side: Side,
+        engine: BattleEngine,
+        history: inout [Side: [String]],
+        difficulty: Difficulty,
+        typeChart: some TypeEffectivenessProviding,
+        using generator: inout some RandomNumberGenerator,
+        onPick: (Pick) -> Void
+    ) -> BattleAction<MoveSnapshot> {
+        let attacker = side == .player ? engine.state.player : engine.state.opponent
+        let defender = side == .player ? engine.state.opponent : engine.state.player
+        if let item = ItemStrategy.pick(
+            attacker: attacker, defender: defender, bag: engine.state.bag(for: side),
+            itemUsesLeft: engine.state.itemUsesLeft(for: side),
+            typeChart: typeChart, difficulty: difficulty, using: &generator
+        ) {
+            return .item(item)
+        }
+        let move = pick(side, engine: engine, history: history[side] ?? [], difficulty: difficulty, typeChart: typeChart, using: &generator, onPick: onPick)
+        history[side, default: []].append(move.name)
+        return .move(move)
     }
 
     private static func pick(

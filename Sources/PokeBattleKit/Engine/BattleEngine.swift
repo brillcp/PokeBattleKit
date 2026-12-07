@@ -4,7 +4,7 @@ import Foundation
 ///
 /// A pure value type with no UI or actor dependencies: it owns a
 /// ``BattleState`` and a ``TypeChart``, and the only way to change the state
-/// is ``resolveRound(playerMove:opponentMove:using:)``. Because it's a `Sendable`
+/// is ``resolveRound(player:opponent:using:)``. Because it's a `Sendable`
 /// struct, copying the engine (or its ``state``) gives an independent
 /// snapshot, so a host can hand a copy to a background AI or keep one for
 /// undo without any locking.
@@ -32,8 +32,8 @@ public struct BattleEngine: Sendable {
     private let typeChart: TypeChart
 
     /// The battle after the most recent round. Read it after
-    /// ``resolveRound(playerMove:opponentMove:using:)`` to refresh HP bars and
-    /// status badges; the returned events describe how it got there.
+    /// ``resolveRound(player:opponent:using:)`` to refresh HP bars, status
+    /// badges and bags; the returned events describe how it got there.
     public private(set) var state: BattleState
 
     public init(state: BattleState, typeChart: TypeChart) {
@@ -45,8 +45,9 @@ public struct BattleEngine: Sendable {
     /// as an ordered list of ``Event`` values for the UI to play back.
     ///
     /// A round runs in two parts:
-    /// 1. **Actions.** Both sides act in turn order: higher move `priority`
-    ///    goes first; on equal priority the higher
+    /// 1. **Actions.** Both sides act in turn order: items first (an item
+    ///    is used before any move, whatever its priority), then higher move
+    ///    `priority`; on equal priority the higher
     ///    ``Combatant/effectiveSpeed`` goes first (speed stat stages apply,
     ///    then paralysis halves it); an exact tie is a coin flip.
     ///    The battle ends immediately when anyone faints after an action, so
@@ -57,13 +58,22 @@ public struct BattleEngine: Sendable {
     ///    Toxic (1/16 more each round) tick in the same order. If a tick
     ///    causes a faint, the battle ends there.
     ///
-    /// Every action starts with a ``Event/used(_:moveName:)`` event, even if
-    /// the move then fails (recharging, asleep, fully paralyzed, missed), and
-    /// always produces at least one follow-up event. The one exception is a
-    /// flinch, which is a lone ``Event/flinched(_:)`` because the move is
-    /// never used. When a battle ends the
-    /// list finishes with ``Event/fainted(_:)`` followed by
-    /// ``Event/ended(winner:)``.
+    /// Every move action starts with a ``Event/used(_:moveName:)`` event,
+    /// even if the move then fails (recharging, asleep, fully paralyzed,
+    /// missed), and always produces at least one follow-up event. The one
+    /// exception is a flinch, which is a lone ``Event/flinched(_:)`` because
+    /// the move is never used. When a battle ends the list finishes with
+    /// ``Event/fainted(_:)`` followed by ``Event/ended(winner:)``.
+    ///
+    /// An item action starts with ``Event/usedItem(_:itemName:)``, takes one
+    /// of that item out of the side's bag in ``state``, and applies the
+    /// item: healing, then a status cure, then stat boosts. An item that
+    /// does nothing is still used up and is followed by ``Event/failed(_:)``.
+    /// Items work through sleep, freeze and paralysis. Three cases don't use
+    /// the item at all: on a recharge turn the side recharges instead (a
+    /// lone ``Event/recharging(_:)``), and an item that isn't in the side's
+    /// bag, or one past ``BattleState/itemUseLimit``, is a lone
+    /// ``Event/failed(_:)``.
     ///
     /// The moves don't need to belong to the combatants; the engine uses
     /// whatever it's given. PP is not tracked.
@@ -72,25 +82,29 @@ public struct BattleEngine: Sendable {
     ///   Pass a seeded generator to make battles reproducible.
     /// - Returns: The round's events in playback order, or an empty array if
     ///   the battle has already ended.
-    public mutating func resolveRound(
-        playerMove: some MoveData,
-        opponentMove: some MoveData,
+    public mutating func resolveRound<PlayerMove: MoveData, OpponentMove: MoveData>(
+        player: BattleAction<PlayerMove>,
+        opponent: BattleAction<OpponentMove>,
         using generator: inout some RandomNumberGenerator
     ) -> [Event] {
         guard case .selectingMove = state.phase else { return [] }
         var events: [Event] = []
         state.phase = .resolving
 
-        let order = orderedSides(playerMove: playerMove, opponentMove: opponentMove, using: &generator)
+        let order = orderedSides(
+            player: (Self.priority(of: player), state.player.effectiveSpeed),
+            opponent: (Self.priority(of: opponent), state.opponent.effectiveSpeed),
+            using: &generator
+        )
         var round = Round()
 
         for side in order {
             if combatant(side).isFainted || combatant(side.opposite).isFainted { continue }
             switch side {
             case .player:
-                performAction(side: .player, move: playerMove, events: &events, round: &round, using: &generator)
+                perform(player, side: .player, events: &events, round: &round, using: &generator)
             case .opponent:
-                performAction(side: .opponent, move: opponentMove, events: &events, round: &round, using: &generator)
+                perform(opponent, side: .opponent, events: &events, round: &round, using: &generator)
             }
             round.acted.insert(side)
 
@@ -113,6 +127,26 @@ public struct BattleEngine: Sendable {
 
         state.phase = .selectingMove
         return events
+    }
+
+    /// ``resolveRound(player:opponent:using:)`` with the system random
+    /// number generator.
+    public mutating func resolveRound<PlayerMove: MoveData, OpponentMove: MoveData>(
+        player: BattleAction<PlayerMove>,
+        opponent: BattleAction<OpponentMove>
+    ) -> [Event] {
+        var generator = SystemRandomNumberGenerator()
+        return resolveRound(player: player, opponent: opponent, using: &generator)
+    }
+
+    /// A round in which both sides use a move:
+    /// ``resolveRound(player:opponent:using:)`` with two move actions.
+    public mutating func resolveRound(
+        playerMove: some MoveData,
+        opponentMove: some MoveData,
+        using generator: inout some RandomNumberGenerator
+    ) -> [Event] {
+        resolveRound(player: .move(playerMove), opponent: .move(opponentMove), using: &generator)
     }
 
     /// ``resolveRound(playerMove:opponentMove:using:)`` with the system
@@ -170,6 +204,83 @@ private extension BattleEngine {
         var hit: Set<Side> = []
         /// Sides that flinched and lose their action.
         var flinched: Set<Side> = []
+    }
+
+    /// The priority bracket items act in: above every move.
+    static let itemPriority = Int.max
+
+    static func priority<M: MoveData>(of action: BattleAction<M>) -> Int {
+        switch action {
+        case .move(let move): move.priority
+        case .item: itemPriority
+        }
+    }
+
+    /// Resolves one side's action, a move or an item.
+    mutating func perform<M: MoveData>(
+        _ action: BattleAction<M>,
+        side: Side,
+        events: inout [Event],
+        round: inout Round,
+        using generator: inout some RandomNumberGenerator
+    ) {
+        switch action {
+        case .move(let move):
+            performAction(side: side, move: move, events: &events, round: &round, using: &generator)
+        case .item(let item):
+            useItem(item, side: side, events: &events)
+        }
+    }
+
+    /// Uses `item` from `side`'s bag. See
+    /// ``resolveRound(player:opponent:using:)`` for the rules.
+    mutating func useItem(_ item: BattleItem, side: Side, events: inout [Event]) {
+        mutate(side) { $0.turnsActive += 1 }
+
+        // The recharge turn can't be traded for an item.
+        if combatant(side).mustRecharge {
+            mutate(side) { $0.mustRecharge = false }
+            events.append(.recharging(side))
+            return
+        }
+
+        guard state.itemUsesLeft(for: side) != 0, removeFromBag(item.name, side: side) else {
+            events.append(.failed(side))
+            return
+        }
+        if side == .player { state.playerItemsUsed += 1 } else { state.opponentItemsUsed += 1 }
+        events.append(.usedItem(side, itemName: item.name))
+        let baselineEventCount = events.count
+
+        let healed = item.healAmount(for: combatant(side))
+        if healed > 0 {
+            mutate(side) { $0.currentHP += healed }
+            events.append(.healed(side, amount: healed))
+        }
+
+        let status = combatant(side).status
+        if status != .none, item.cures.contains(status) {
+            mutate(side) {
+                $0.status = .none
+                $0.sleepTurns = 0
+                $0.toxicCounter = 0
+            }
+            events.append(.statusCured(side, status))
+        }
+
+        for boost in item.statBoosts where combatant(side).stage(for: boost.stat) < 6 {
+            mutate(side) { $0.applyStage(boost.stat, delta: boost.stages) }
+            events.append(.statChanged(side, stat: boost.stat, delta: boost.stages))
+        }
+
+        if events.count == baselineEventCount {
+            events.append(.failed(side))
+        }
+    }
+
+    /// Takes one `name` out of `side`'s bag; `false` if it had none.
+    mutating func removeFromBag(_ name: String, side: Side) -> Bool {
+        side == .player ? state.playerBag.remove(name) : state.opponentBag.remove(name)
     }
 
     /// Resolves one side's move. The checks run in a fixed order and most of
@@ -485,15 +596,14 @@ private extension BattleEngine {
         }
     }
 
-    /// Turn order: priority bracket first, then effective speed, then a coin
-    /// flip on an exact tie.
+    /// Turn order: priority bracket first (items above every move), then
+    /// effective speed, then a coin flip on an exact tie. Each key is
+    /// `(priority, effective speed)`.
     func orderedSides(
-        playerMove: some MoveData,
-        opponentMove: some MoveData,
+        player playerKey: (Int, Int),
+        opponent opponentKey: (Int, Int),
         using generator: inout some RandomNumberGenerator
     ) -> [Side] {
-        let playerKey = (playerMove.priority, state.player.effectiveSpeed)
-        let opponentKey = (opponentMove.priority, state.opponent.effectiveSpeed)
         if playerKey.0 != opponentKey.0 {
             return playerKey.0 > opponentKey.0 ? [.player, .opponent] : [.opponent, .player]
         }
