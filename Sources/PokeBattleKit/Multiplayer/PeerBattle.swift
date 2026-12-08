@@ -77,8 +77,7 @@ public struct PeerBattle: Sendable {
 
     /// - Parameters:
     ///   - state: The battle from this device's side (its own combatant and
-    ///     bag are the player's). The host only accepts the peer's items
-    ///     from ``BattleState/opponentBag``.
+    ///     bag are the player's).
     ///   - typeChart: Used by the host's engine.
     ///   - peerMoves: The peer's loadout, from its challenge. The host only
     ///     accepts the peer's moves from this list.
@@ -143,14 +142,15 @@ private extension PeerBattle {
     }
 
     /// The peer's action as the engine takes it: a move from its loadout,
-    /// or a supported item it still has in its bag. `nil` otherwise.
+    /// or an item the engine supports. `nil` otherwise. Whether the item can
+    /// be used (in the bag, within the limit) is the engine's call, through
+    /// ``BattleState/canUse(_:by:)``, like any other item.
     func resolvedPeerAction(engine: BattleEngine) -> BattleAction<Move>? {
         switch peerAction {
         case .move(let name):
             return peerMoves.first { $0.name == name }.map { .move($0) }
         case .item(let name):
-            guard engine.state.opponentBag.count(of: name) > 0, let item = BattleItem.named(name) else { return nil }
-            return .item(item)
+            return BattleItem.named(name).map { .item($0) }
         case nil:
             return nil
         }

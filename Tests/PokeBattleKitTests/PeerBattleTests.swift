@@ -168,13 +168,25 @@ struct PeerBattleTests {
         #expect(pair.host.hostState?.opponentBag.isEmpty == true)
     }
 
-    @Test("The host only accepts items from the peer's bag")
+    @Test("The host ignores items the engine doesn't know")
     func unknownPeerItem() {
         var pair = Pair()
         pair.hostCommits()
-        let steps = pair.host.receive(.itemCommitted(itemName: "full-restore", turnNumber: 1))
+        let steps = pair.host.receive(.itemCommitted(itemName: "rare-candy", turnNumber: 1))
         #expect(!steps.contains { if case .play = $0 { true } else { false } })
         #expect(pair.host.committedAction != nil, "The round isn't resolved")
+    }
+
+    @Test("An item the peer doesn't have fails, and the round goes on")
+    func peerItemNotInBag() {
+        var pair = Pair()
+        pair.hostCommits()
+        let steps = pair.host.receive(.itemCommitted(itemName: "full-restore", turnNumber: 1))
+        pair.run(steps, from: .host)
+        guard case .failed(.opponent)? = pair.hostPlayed.first else {
+            Issue.record("The item should fail as the round's first event")
+            return
+        }
     }
 
     @Test("The host only accepts moves from the peer's loadout")

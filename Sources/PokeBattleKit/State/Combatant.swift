@@ -26,6 +26,8 @@ public struct Combatant: Sendable, Codable {
     public let level: Int
     /// Weight in hectograms, if known.
     public let weight: Int?
+    /// The species' capture rate (3...255); `nil` if it can't be caught.
+    public let captureRate: Int?
     /// Battle HP: the real HP times ``BattleRules/hpMultiplier`` (and any
     /// `hpBonus`).
     public let maxHP: Int
@@ -90,6 +92,7 @@ public struct Combatant: Sendable, Codable {
         self.typeNames = pokemon.typeNames
         self.level = level
         self.weight = pokemon.weightInHectograms
+        self.captureRate = pokemon.captureRate.flatMap { $0 > 0 ? $0 : nil }
         self.baseMaxHP = Self.hpStat(base: stats["hp"] ?? 50, level: level)
         self.maxHP = Int(Double(baseMaxHP) * rules.hpMultiplier * hpBonus)
         self.currentHP = self.maxHP

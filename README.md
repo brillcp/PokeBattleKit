@@ -80,13 +80,17 @@ let state = BattleState(player: player, opponent: opponent,
 var engine = BattleEngine(state: state, typeChart: PokeBattleKit.typeChart)
 
 let aiAction: BattleAction<Move> = ItemStrategy.pick(
-    attacker: engine.state.opponent, defender: engine.state.player,
-    bag: engine.state.opponentBag, itemUsesLeft: engine.state.itemUsesLeft(for: .opponent),
-    typeChart: PokeBattleKit.typeChart, difficulty: .hard
+    for: .opponent, in: engine.state, typeChart: PokeBattleKit.typeChart, difficulty: .hard
 ).map { .item($0) } ?? .move(flamethrower)
 let events = engine.resolveRound(player: .item(BattleItem.named("hyper-potion")!), opponent: aiAction)
-// .usedItem, then .healed / .statusCured / .statChanged (or .failed)
+// .usedItem, then .healed / .statusCured / .statChanged; .failed if the item can't be used
 ```
+
+Each item is a list of `BattleItem.Effect`s (heal, cure, boost, catch) with a `target` (the user's own Pokémon, or the opponent for a Poké Ball). `BattleState.canUse(_:by:)` is the one rule for whether an item can be used right now; the engine, `ItemStrategy` and your UI all follow it. `BattleState.apply(_:)` plays events onto a copy of the state, for a screen that updates as a turn plays out or a device without an engine.
+
+### Catching
+
+In a battle against a wild Pokémon (`BattleState(..., wild: WildEncounter(isNight:caughtBefore:))`), the player can throw Poké Balls from the bag. The catch follows the Gen V+ formula (`CatchCalculator`): the species' `captureRate` (from `PokemonData`), the target's HP and status, and the ball's bonus (Great 1.5×, Ultra 2×, Quick, Timer, Net, Nest, Dusk, Repeat, Master). A throw emits `.usedItem`, `.ballShook(count:)`, then `.caught` and `.ended` (a win) or `.brokeFree`. Balls don't count toward the item limit.
 
 ### Battles between two devices
 

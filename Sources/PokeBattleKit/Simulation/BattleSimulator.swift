@@ -116,12 +116,8 @@ public enum BattleSimulator {
         using generator: inout some RandomNumberGenerator,
         onPick: (Pick) -> Void
     ) -> BattleAction<MoveSnapshot> {
-        let attacker = side == .player ? engine.state.player : engine.state.opponent
-        let defender = side == .player ? engine.state.opponent : engine.state.player
         if let item = ItemStrategy.pick(
-            attacker: attacker, defender: defender, bag: engine.state.bag(for: side),
-            itemUsesLeft: engine.state.itemUsesLeft(for: side),
-            typeChart: typeChart, difficulty: difficulty, using: &generator
+            for: side, in: engine.state, typeChart: typeChart, difficulty: difficulty, using: &generator
         ) {
             return .item(item)
         }

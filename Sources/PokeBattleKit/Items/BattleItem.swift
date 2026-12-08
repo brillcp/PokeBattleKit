@@ -4,15 +4,39 @@ import Foundation
 /// move.
 ///
 /// PokeAPI describes items only in prose (`effect_entries`), so what each
-/// item does is defined here, keyed by its PokeAPI name ("hyper-potion").
-/// ``all`` is the full list the engine supports; any other item has no
-/// battle effect. Using an item takes the user's turn and happens before
-/// any move that round (see ``BattleEngine``).
+/// item does is defined here, keyed by its PokeAPI name ("hyper-potion"),
+/// as a list of ``Effect``s. ``all`` is the full list the engine supports;
+/// any other item has no battle effect. Using an item takes the user's turn
+/// and happens before any move that round (see ``BattleEngine``).
+///
+/// Most items act on the user's own Pokémon; a Poké Ball acts on the
+/// opponent (``target``). Whether an item can be used right now is decided
+/// in one place, ``BattleState/canUse(_:by:)``.
 ///
 /// Amounts follow the Gen VII+ games. Fixed heals are scaled up with the
 /// battle's longer HP bars (see ``healAmount(for:)``), so a Potion restores
 /// the same share of the bar it would in the games.
 public struct BattleItem: Sendable, Hashable, Codable {
+
+    /// One thing an item does.
+    public enum Effect: Sendable, Hashable, Codable {
+        /// Restores HP to the user.
+        case heal(Healing)
+        /// Removes any of these statuses from the user.
+        case cure(Set<Status>)
+        /// Raises one of the user's stats by `stages`.
+        case boost(stat: String, stages: Int)
+        /// Thrown at a wild opponent to catch it (see ``CatchCalculator``).
+        case catchPokemon(CatchBonus)
+    }
+
+    /// Who an item acts on.
+    public enum Target: Sendable, Hashable {
+        /// The user's own Pokémon.
+        case user
+        /// The opposing Pokémon.
+        case opponent
+    }
 
     /// How much HP an item restores.
     public enum Healing: Sendable, Hashable, Codable {
@@ -22,30 +46,69 @@ public struct BattleItem: Sendable, Hashable, Codable {
         case full
     }
 
-    /// A stat stage change the item gives its user.
-    public struct StatBoost: Sendable, Hashable, Codable {
-        /// PokeAPI stat name ("attack", "special-defense", ...).
-        public let stat: String
-        public let stages: Int
-
-        public init(stat: String, stages: Int) {
-            self.stat = stat
-            self.stages = stages
-        }
+    /// How a Poké Ball changes the odds of a catch. See
+    /// ``CatchCalculator``.
+    public enum CatchBonus: Sendable, Hashable, Codable {
+        /// A fixed multiplier: 1 for a Poké Ball, 1.5 Great, 2 Ultra.
+        case multiplier(Double)
+        /// Always catches (Master Ball).
+        case always
+        /// 5× on the thrower's first turn, otherwise 1× (Quick Ball).
+        case quick
+        /// 1× growing by about 0.3× each turn, up to 4× (Timer Ball).
+        case timer
+        /// 3.5× against Water and Bug types (Net Ball).
+        case net
+        /// Better the lower the target's level, below level 30 (Nest Ball).
+        case nest
+        /// 3× at night (Dusk Ball).
+        case dusk
+        /// 3.5× when the species has been caught before (Repeat Ball).
+        case repeatCatch
     }
 
     /// PokeAPI name, also the item's identity.
     public let name: String
-    public let healing: Healing?
-    /// Statuses the item removes.
-    public let cures: Set<Status>
-    public let statBoosts: [StatBoost]
+    /// What the item does, applied in order (Full Restore heals, then
+    /// cures).
+    public let effects: [Effect]
 
-    public init(name: String, healing: Healing? = nil, cures: Set<Status> = [], statBoosts: [StatBoost] = []) {
+    public init(name: String, effects: [Effect]) {
         self.name = name
-        self.healing = healing
-        self.cures = cures
-        self.statBoosts = statBoosts
+        self.effects = effects
+    }
+
+    /// Who the item acts on: the opponent for a Poké Ball, otherwise the
+    /// user's own Pokémon.
+    public var target: Target {
+        catchBonus == nil ? .user : .opponent
+    }
+
+    /// Whether using it counts toward ``BattleState/itemUseLimit``. Items
+    /// for the user's own Pokémon do; Poké Balls don't.
+    public var countsTowardLimit: Bool { target == .user }
+
+    /// The ball's bonus, for an item that catches.
+    public var catchBonus: CatchBonus? {
+        for case .catchPokemon(let bonus) in effects { return bonus }
+        return nil
+    }
+
+    /// Statuses the item cures.
+    public var cures: Set<Status> {
+        effects.reduce(into: []) { result, effect in
+            if case .cure(let statuses) = effect { result.formUnion(statuses) }
+        }
+    }
+
+    /// Whether the item heals.
+    public var heals: Bool {
+        effects.contains { if case .heal = $0 { true } else { false } }
+    }
+
+    /// The stats the item raises.
+    public var boostedStats: [String] {
+        effects.compactMap { if case .boost(let stat, _) = $0 { stat } else { nil } }
     }
 
     /// HP this item would restore to `combatant` right now: the item's
@@ -54,23 +117,32 @@ public struct BattleItem: Sendable, Hashable, Codable {
     /// missing HP. 0 for items that don't heal.
     public func healAmount(for combatant: Combatant) -> Int {
         let missing = max(0, combatant.maxHP - combatant.currentHP)
-        switch healing {
-        case .none:
-            return 0
-        case .full:
-            return missing
-        case .hp(let amount):
-            let scale = Double(combatant.maxHP) / Double(max(1, combatant.baseMaxHP))
-            return min(missing, Int((Double(amount) * scale).rounded()))
+        var total = 0
+        for case .heal(let healing) in effects {
+            switch healing {
+            case .full:
+                total += missing
+            case .hp(let amount):
+                let scale = Double(combatant.maxHP) / Double(max(1, combatant.baseMaxHP))
+                total += Int((Double(amount) * scale).rounded())
+            }
         }
+        return min(missing, total)
     }
 
-    /// Whether this item would do anything for `combatant`: restore HP,
-    /// cure its status, or raise a stat that isn't at +6 yet.
+    /// Whether this item would do anything for `combatant` as the user:
+    /// restore HP, cure its status, or raise a stat that isn't at +6 yet.
+    /// Always `false` for a Poké Ball, which acts on the opponent; use
+    /// ``BattleState/canUse(_:by:)`` for the full rule.
     public func hasEffect(on combatant: Combatant) -> Bool {
-        if healAmount(for: combatant) > 0 { return true }
-        if cures.contains(combatant.status) { return true }
-        return statBoosts.contains { combatant.stage(for: $0.stat) < 6 }
+        effects.contains { effect in
+            switch effect {
+            case .heal: healAmount(for: combatant) > 0
+            case .cure(let statuses): statuses.contains(combatant.status)
+            case .boost(let stat, _): combatant.stage(for: stat) < 6
+            case .catchPokemon: false
+            }
+        }
     }
 }
 
@@ -78,7 +150,7 @@ public struct BattleItem: Sendable, Hashable, Codable {
 
 public extension BattleItem {
     /// Every item the engine supports.
-    static let all: [BattleItem] = healingItems + statusCures + statBoostItems
+    static let all: [BattleItem] = healingItems + statusCures + statBoostItems + balls
 
     /// The supported item with this PokeAPI name, if any.
     static func named(_ name: String) -> BattleItem? {
@@ -97,52 +169,69 @@ private extension BattleItem {
     static let byName: [String: BattleItem] = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0) })
 
     static let healingItems: [BattleItem] = [
-        BattleItem(name: "potion", healing: .hp(20)),
-        BattleItem(name: "berry-juice", healing: .hp(20)),
-        BattleItem(name: "sweet-heart", healing: .hp(20)),
-        BattleItem(name: "fresh-water", healing: .hp(30)),
-        BattleItem(name: "soda-pop", healing: .hp(50)),
-        BattleItem(name: "super-potion", healing: .hp(60)),
-        BattleItem(name: "energy-powder", healing: .hp(60)),
-        BattleItem(name: "lemonade", healing: .hp(70)),
-        BattleItem(name: "moomoo-milk", healing: .hp(100)),
-        BattleItem(name: "hyper-potion", healing: .hp(120)),
-        BattleItem(name: "energy-root", healing: .hp(120)),
-        BattleItem(name: "max-potion", healing: .full),
-        BattleItem(name: "full-restore", healing: .full, cures: anyStatus),
+        BattleItem(name: "potion", effects: [.heal(.hp(20))]),
+        BattleItem(name: "berry-juice", effects: [.heal(.hp(20))]),
+        BattleItem(name: "sweet-heart", effects: [.heal(.hp(20))]),
+        BattleItem(name: "fresh-water", effects: [.heal(.hp(30))]),
+        BattleItem(name: "soda-pop", effects: [.heal(.hp(50))]),
+        BattleItem(name: "super-potion", effects: [.heal(.hp(60))]),
+        BattleItem(name: "energy-powder", effects: [.heal(.hp(60))]),
+        BattleItem(name: "lemonade", effects: [.heal(.hp(70))]),
+        BattleItem(name: "moomoo-milk", effects: [.heal(.hp(100))]),
+        BattleItem(name: "hyper-potion", effects: [.heal(.hp(120))]),
+        BattleItem(name: "energy-root", effects: [.heal(.hp(120))]),
+        BattleItem(name: "max-potion", effects: [.heal(.full)]),
+        BattleItem(name: "full-restore", effects: [.heal(.full), .cure(anyStatus)]),
     ]
 
     static let statusCures: [BattleItem] = [
-        BattleItem(name: "antidote", cures: [.poison]),
-        BattleItem(name: "pecha-berry", cures: [.poison]),
-        BattleItem(name: "burn-heal", cures: [.burn]),
-        BattleItem(name: "rawst-berry", cures: [.burn]),
-        BattleItem(name: "ice-heal", cures: [.freeze]),
-        BattleItem(name: "aspear-berry", cures: [.freeze]),
-        BattleItem(name: "awakening", cures: [.sleep]),
-        BattleItem(name: "chesto-berry", cures: [.sleep]),
-        BattleItem(name: "paralyze-heal", cures: [.paralysis]),
-        BattleItem(name: "cheri-berry", cures: [.paralysis]),
-        BattleItem(name: "full-heal", cures: anyStatus),
-        BattleItem(name: "heal-powder", cures: anyStatus),
-        BattleItem(name: "lum-berry", cures: anyStatus),
-        BattleItem(name: "lava-cookie", cures: anyStatus),
-        BattleItem(name: "old-gateau", cures: anyStatus),
-        BattleItem(name: "casteliacone", cures: anyStatus),
-        BattleItem(name: "lumiose-galette", cures: anyStatus),
-        BattleItem(name: "shalour-sable", cures: anyStatus),
-        BattleItem(name: "big-malasada", cures: anyStatus),
-        BattleItem(name: "pewter-crunchies", cures: anyStatus),
+        BattleItem(name: "antidote", effects: [.cure([.poison])]),
+        BattleItem(name: "pecha-berry", effects: [.cure([.poison])]),
+        BattleItem(name: "burn-heal", effects: [.cure([.burn])]),
+        BattleItem(name: "rawst-berry", effects: [.cure([.burn])]),
+        BattleItem(name: "ice-heal", effects: [.cure([.freeze])]),
+        BattleItem(name: "aspear-berry", effects: [.cure([.freeze])]),
+        BattleItem(name: "awakening", effects: [.cure([.sleep])]),
+        BattleItem(name: "chesto-berry", effects: [.cure([.sleep])]),
+        BattleItem(name: "paralyze-heal", effects: [.cure([.paralysis])]),
+        BattleItem(name: "cheri-berry", effects: [.cure([.paralysis])]),
+        BattleItem(name: "full-heal", effects: [.cure(anyStatus)]),
+        BattleItem(name: "heal-powder", effects: [.cure(anyStatus)]),
+        BattleItem(name: "lum-berry", effects: [.cure(anyStatus)]),
+        BattleItem(name: "lava-cookie", effects: [.cure(anyStatus)]),
+        BattleItem(name: "old-gateau", effects: [.cure(anyStatus)]),
+        BattleItem(name: "casteliacone", effects: [.cure(anyStatus)]),
+        BattleItem(name: "lumiose-galette", effects: [.cure(anyStatus)]),
+        BattleItem(name: "shalour-sable", effects: [.cure(anyStatus)]),
+        BattleItem(name: "big-malasada", effects: [.cure(anyStatus)]),
+        BattleItem(name: "pewter-crunchies", effects: [.cure(anyStatus)]),
+    ]
+
+    static let balls: [BattleItem] = [
+        BattleItem(name: "poke-ball", effects: [.catchPokemon(.multiplier(1))]),
+        BattleItem(name: "premier-ball", effects: [.catchPokemon(.multiplier(1))]),
+        BattleItem(name: "luxury-ball", effects: [.catchPokemon(.multiplier(1))]),
+        BattleItem(name: "cherish-ball", effects: [.catchPokemon(.multiplier(1))]),
+        BattleItem(name: "heal-ball", effects: [.catchPokemon(.multiplier(1))]),
+        BattleItem(name: "great-ball", effects: [.catchPokemon(.multiplier(1.5))]),
+        BattleItem(name: "ultra-ball", effects: [.catchPokemon(.multiplier(2))]),
+        BattleItem(name: "master-ball", effects: [.catchPokemon(.always)]),
+        BattleItem(name: "quick-ball", effects: [.catchPokemon(.quick)]),
+        BattleItem(name: "timer-ball", effects: [.catchPokemon(.timer)]),
+        BattleItem(name: "net-ball", effects: [.catchPokemon(.net)]),
+        BattleItem(name: "nest-ball", effects: [.catchPokemon(.nest)]),
+        BattleItem(name: "dusk-ball", effects: [.catchPokemon(.dusk)]),
+        BattleItem(name: "repeat-ball", effects: [.catchPokemon(.repeatCatch)]),
     ]
 
     static let statBoostItems: [BattleItem] = [
-        BattleItem(name: "x-attack", statBoosts: [StatBoost(stat: "attack", stages: 2)]),
-        BattleItem(name: "x-defense", statBoosts: [StatBoost(stat: "defense", stages: 2)]),
-        BattleItem(name: "x-sp-atk", statBoosts: [StatBoost(stat: "special-attack", stages: 2)]),
-        BattleItem(name: "x-sp-def", statBoosts: [StatBoost(stat: "special-defense", stages: 2)]),
-        BattleItem(name: "x-speed", statBoosts: [StatBoost(stat: "speed", stages: 2)]),
-        BattleItem(name: "max-mushrooms", statBoosts: ["attack", "defense", "special-attack", "special-defense", "speed"].map {
-            StatBoost(stat: $0, stages: 1)
+        BattleItem(name: "x-attack", effects: [.boost(stat: "attack", stages: 2)]),
+        BattleItem(name: "x-defense", effects: [.boost(stat: "defense", stages: 2)]),
+        BattleItem(name: "x-sp-atk", effects: [.boost(stat: "special-attack", stages: 2)]),
+        BattleItem(name: "x-sp-def", effects: [.boost(stat: "special-defense", stages: 2)]),
+        BattleItem(name: "x-speed", effects: [.boost(stat: "speed", stages: 2)]),
+        BattleItem(name: "max-mushrooms", effects: ["attack", "defense", "special-attack", "special-defense", "speed"].map {
+            .boost(stat: $0, stages: 1)
         }),
     ]
 }

@@ -26,6 +26,15 @@ public enum Event: Sendable, Codable {
     case usedItem(Side, itemName: String)
     /// An item cured `side` of `status`.
     case statusCured(Side, Status)
+    /// The Poké Ball thrown at `side` shook `count` times (0-3). Follows
+    /// ``usedItem(_:itemName:)`` (whose side is the thrower), and is
+    /// followed by ``caught(_:)`` or ``brokeFree(_:)``.
+    case ballShook(Side, count: Int)
+    /// `side` was caught. Followed only by ``ended(winner:)``, a win for
+    /// the thrower.
+    case caught(Side)
+    /// `side` broke out of the ball.
+    case brokeFree(Side)
     case missed(Side)
     /// HP lost by `side`. `effectiveness` is the type multiplier (use
     /// it for "super effective" messages). An `amount` and
@@ -65,7 +74,8 @@ public enum Event: Sendable, Codable {
     /// ``damaged(_:amount:effectiveness:crit:)`` event, which carries the
     /// total damage of all hits.
     case hitCount(Side, count: Int)
-    /// Emitted right before ``ended(winner:)``.
+    /// Emitted right before ``ended(winner:)``, unless the battle ended
+    /// with a catch (``caught(_:)``).
     case fainted(Side)
     /// The battle is over; always the last event. The engine always reports
     /// a winner; `nil` is available to hosts that model draws or forfeits.
@@ -82,6 +92,9 @@ public enum Event: Sendable, Codable {
         case .used(let s, let m): .used(s.opposite, moveName: m)
         case .usedItem(let s, let i): .usedItem(s.opposite, itemName: i)
         case .statusCured(let s, let st): .statusCured(s.opposite, st)
+        case .ballShook(let s, let n): .ballShook(s.opposite, count: n)
+        case .caught(let s): .caught(s.opposite)
+        case .brokeFree(let s): .brokeFree(s.opposite)
         case .missed(let s): .missed(s.opposite)
         case .damaged(let s, let a, let e, let c): .damaged(s.opposite, amount: a, effectiveness: e, crit: c)
         case .statusApplied(let s, let st): .statusApplied(s.opposite, st)
@@ -120,6 +133,12 @@ public enum Event: Sendable, Codable {
             self = .usedItem(try c.decode(Side.self, forKey: .side), itemName: try c.decode(String.self, forKey: .itemName))
         case "statusCured":
             self = .statusCured(try c.decode(Side.self, forKey: .side), try c.decode(Status.self, forKey: .status))
+        case "ballShook":
+            self = .ballShook(try c.decode(Side.self, forKey: .side), count: try c.decode(Int.self, forKey: .count))
+        case "caught":
+            self = .caught(try c.decode(Side.self, forKey: .side))
+        case "brokeFree":
+            self = .brokeFree(try c.decode(Side.self, forKey: .side))
         case "missed":
             self = .missed(try c.decode(Side.self, forKey: .side))
         case "damaged":
@@ -191,6 +210,16 @@ public enum Event: Sendable, Codable {
             try c.encode("statusCured", forKey: .type)
             try c.encode(side, forKey: .side)
             try c.encode(status, forKey: .status)
+        case .ballShook(let side, let count):
+            try c.encode("ballShook", forKey: .type)
+            try c.encode(side, forKey: .side)
+            try c.encode(count, forKey: .count)
+        case .caught(let side):
+            try c.encode("caught", forKey: .type)
+            try c.encode(side, forKey: .side)
+        case .brokeFree(let side):
+            try c.encode("brokeFree", forKey: .type)
+            try c.encode(side, forKey: .side)
         case .missed(let side):
             try c.encode("missed", forKey: .type)
             try c.encode(side, forKey: .side)

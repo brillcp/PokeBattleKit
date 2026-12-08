@@ -19,8 +19,12 @@ public protocol PokemonData {
     /// Low Kick and Heavy Slam. Defaults to `nil` (unknown), in which case
     /// those moves use a middling power.
     var weightInHectograms: Int? { get }
+    /// The species' capture rate, 3 (hardest) to 255 (easiest), for
+    /// catching it in a wild battle. Defaults to `nil` (can't be caught).
+    var captureRate: Int? { get }
 }
 
 public extension PokemonData {
     var weightInHectograms: Int? { nil }
+    var captureRate: Int? { nil }
 }

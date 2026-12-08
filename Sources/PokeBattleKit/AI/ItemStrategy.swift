@@ -3,7 +3,7 @@ import Foundation
 /// AI for items: the bag an AI opponent carries, and when it uses an item
 /// instead of a move.
 ///
-/// Each turn, call ``pick(attacker:defender:bag:typeChart:difficulty:using:)``
+/// Each turn, call ``pick(for:in:knownMoves:typeChart:difficulty:using:)``
 /// first; when it returns `nil`, choose a move as usual with
 /// ``MoveStrategy``.
 public enum ItemStrategy {
@@ -20,7 +20,9 @@ public enum ItemStrategy {
         }
     }
 
-    /// The item `attacker` should use this turn, or `nil` to use a move.
+    /// The item `side` should use this turn, or `nil` to use a move. Only
+    /// items for its own Pokémon that ``BattleState/canUse(_:by:)`` allows
+    /// are considered; the AI never throws a Poké Ball.
     ///
     /// In order:
     /// 1. **Finish it.** No item when the attacker can surely KO this turn
@@ -38,22 +40,24 @@ public enum ItemStrategy {
     ///    threat of a KO: X Speed when slower, otherwise the booster for its
     ///    attacking stat, each up to +2.
     ///
-    /// Items that would do nothing are never picked, and nothing is picked
-    /// once `itemUsesLeft` is 0. On easy the AI only
-    /// follows through half the time and on fair 85%, so it sometimes keeps
-    /// attacking instead.
+    /// On easy the AI only follows through half the time and on fair 85%,
+    /// so it sometimes keeps attacking instead.
+    ///
+    /// - Parameter knownMoves: The opponent's moves the AI has seen, so it
+    ///   judges threats like a player would; `nil` to know them all.
     public static func pick(
-        attacker: Combatant,
-        defender: Combatant,
-        bag: BattleBag,
-        itemUsesLeft: Int? = nil,
+        for side: Side,
+        in state: BattleState,
+        knownMoves: Set<String>? = nil,
         typeChart: some TypeEffectivenessProviding,
         difficulty: Difficulty,
         using generator: inout some RandomNumberGenerator
     ) -> BattleItem? {
-        guard !bag.isEmpty, itemUsesLeft != 0, !attacker.mustRecharge else { return nil }
-        let items = bag.items.filter { $0.hasEffect(on: attacker) }
+        let items = state.bag(for: side).items.filter { $0.target == .user && state.canUse($0, by: side) }
         guard !items.isEmpty else { return nil }
+        let attacker = state.combatant(side)
+        let opponent = state.combatant(side.opposite)
+        let defender = knownMoves.map { opponent.knowing(onlyMoves: $0) } ?? opponent
 
         let outlook = MoveScoring.Outlook(fighter: attacker, opponent: defender, typeChart: typeChart)
         let ours = MoveScoring.best(attacker: attacker, defender: defender, typeChart: typeChart)
@@ -74,19 +78,18 @@ public enum ItemStrategy {
         return choice
     }
 
-    /// ``pick(attacker:defender:bag:typeChart:difficulty:using:)`` with the
+    /// ``pick(for:in:knownMoves:typeChart:difficulty:using:)`` with the
     /// system random number generator.
     public static func pick(
-        attacker: Combatant,
-        defender: Combatant,
-        bag: BattleBag,
-        itemUsesLeft: Int? = nil,
+        for side: Side,
+        in state: BattleState,
+        knownMoves: Set<String>? = nil,
         typeChart: some TypeEffectivenessProviding,
         difficulty: Difficulty
     ) -> BattleItem? {
         var generator = SystemRandomNumberGenerator()
         return pick(
-            attacker: attacker, defender: defender, bag: bag, itemUsesLeft: itemUsesLeft,
+            for: side, in: state, knownMoves: knownMoves,
             typeChart: typeChart, difficulty: difficulty, using: &generator
         )
     }
@@ -157,7 +160,7 @@ private extension ItemStrategy {
     }
 
     static func breadth(of item: BattleItem) -> Int {
-        (item.healing == nil ? 0 : 2) + (item.cures.count > 1 ? 1 : 0)
+        (item.heals ? 2 : 0) + (item.cures.count > 1 ? 1 : 0)
     }
 
     static func setUp(attacker: Combatant, items: [BattleItem], outlook: MoveScoring.Outlook) -> BattleItem? {
@@ -169,7 +172,7 @@ private extension ItemStrategy {
         let wanted = outlook.weMoveFirst || outlook.speedTie ? [attackStat] : ["speed", attackStat]
         for stat in wanted where attacker.stage(for: stat) < 2 {
             let booster = items.first { item in
-                item.healing == nil && item.statBoosts.count == 1 && item.statBoosts[0].stat == stat
+                !item.heals && item.boostedStats == [stat]
             }
             if let booster { return booster }
         }

@@ -44,6 +44,23 @@ struct ItemTests {
         }
     }
 
+    /// `ItemStrategy`'s pick for `ai`, as the player side of a battle
+    /// against `opponent`.
+    static func aiPick(
+        _ ai: Combatant,
+        against opponent: Combatant = ItemTests.fighter(),
+        bag: [String: Int],
+        itemUseLimit: Int? = nil,
+        wild: WildEncounter? = nil
+    ) -> BattleItem? {
+        ItemStrategy.pick(
+            for: .player,
+            in: BattleState(player: ai, opponent: opponent, playerBag: BattleBag(bag), itemUseLimit: itemUseLimit, wild: wild),
+            typeChart: EngineTests.chart,
+            difficulty: .hard
+        )
+    }
+
     static func healed(_ events: [Event], side: Side) -> Int? {
         for case .healed(let s, let amount) in events where s == side { return amount }
         return nil
@@ -56,14 +73,16 @@ struct ItemTests {
         var bag = BattleBag()
         for _ in 0..<12 { bag.add("potion") }
         #expect(bag.count(of: "potion") == 12)
-        #expect(!bag.add("master-ball"))
+        // Rare Candy has no battle effect, so it's not a bag item.
+        let addedUnsupported = bag.add("rare-candy")
+        #expect(!addedUnsupported)
         #expect(bag.totalCount == 12)
     }
 
     @Test("A bag built from counts keeps only supported items")
     func bagSanitizes() {
-        let bag = BattleBag(["potion": 9, "master-ball": 1, "toxic-orb": 1, "antidote": 2, "x-speed": 0])
-        #expect(bag.count(of: "master-ball") == 0)
+        let bag = BattleBag(["potion": 9, "rare-candy": 1, "toxic-orb": 1, "antidote": 2, "x-speed": 0])
+        #expect(bag.count(of: "rare-candy") == 0)
         #expect(bag.count(of: "toxic-orb") == 0, "Bad held items aren't bag items")
         #expect(bag.count(of: "potion") == 9)
         #expect(bag.itemNames == ["antidote", "potion"])
@@ -72,8 +91,10 @@ struct ItemTests {
     @Test("Removing the last of an item empties its slot")
     func bagRemove() {
         var bag = BattleBag(["potion": 1])
-        #expect(bag.remove("potion"))
-        #expect(!bag.remove("potion"))
+        let removedFirst = bag.remove("potion")
+        let removedSecond = bag.remove("potion")
+        #expect(removedFirst)
+        #expect(!removedSecond)
         #expect(bag.isEmpty)
     }
 
@@ -137,12 +158,13 @@ struct ItemTests {
         #expect(Self.healed(events, side: .player) == nil)
     }
 
-    @Test("An item with no effect is still used up")
+    @Test("An item that would do nothing isn't used")
     func noEffect() throws {
         var engine = Self.engine(player: Self.fighter(), opponent: Self.fighter(), playerBag: BattleBag(["potion": 1]))
+        #expect(!engine.state.canUse(Self.item("potion"), by: .player))
         let events = Self.resolve(&engine, player: .item(Self.item("potion")))
-        #expect(try Self.types(events).prefix(2) == ["usedItem", "failed"])
-        #expect(engine.state.playerBag.isEmpty)
+        #expect(try Self.types(events).first == "failed")
+        #expect(engine.state.playerBag.count(of: "potion") == 1)
     }
 
     @Test("Full Restore heals and cures")
@@ -178,16 +200,6 @@ struct ItemTests {
         let events = Self.resolve(&engine, player: .item(Self.item("awakening")))
         #expect(try Self.types(events).prefix(2) == ["usedItem", "statusCured"])
         #expect(engine.state.player.sleepTurns == 0)
-    }
-
-    @Test("A cure for a different status does nothing")
-    func wrongCure() throws {
-        var player = Self.fighter()
-        player.status = .paralysis
-        var engine = Self.engine(player: player, opponent: Self.fighter(), playerBag: BattleBag(["burn-heal": 1]))
-        let events = Self.resolve(&engine, player: .item(Self.item("burn-heal")))
-        #expect(try Self.types(events).prefix(2) == ["usedItem", "failed"])
-        #expect(engine.state.player.status == .paralysis)
     }
 
     @Test("X Attack raises Attack by 2, and stops at +6")
@@ -248,22 +260,14 @@ struct ItemTests {
     func aiRespectsLimit() {
         var ai = Self.fighter()
         ai.currentHP = ai.maxHP / 5
-        let pick = ItemStrategy.pick(
-            attacker: ai, defender: Self.fighter(), bag: BattleBag(["hyper-potion": 1]), itemUsesLeft: 0,
-            typeChart: EngineTests.chart, difficulty: .hard
-        )
-        #expect(pick == nil)
+        #expect(Self.aiPick(ai, bag: ["hyper-potion": 1], itemUseLimit: 0) == nil)
     }
 
     @Test("The AI heals at low HP")
     func aiHeals() {
         var ai = Self.fighter()
         ai.currentHP = ai.maxHP / 5
-        let pick = ItemStrategy.pick(
-            attacker: ai, defender: Self.fighter(), bag: BattleBag(["hyper-potion": 1, "x-attack": 1]),
-            typeChart: EngineTests.chart, difficulty: .hard
-        )
-        #expect(pick?.name == "hyper-potion")
+        #expect(Self.aiPick(ai, bag: ["hyper-potion": 1, "x-attack": 1])?.name == "hyper-potion")
     }
 
     @Test("The AI wakes up with the narrowest cure")
@@ -271,20 +275,12 @@ struct ItemTests {
         var ai = Self.fighter()
         ai.status = .sleep
         ai.sleepTurns = 2
-        let pick = ItemStrategy.pick(
-            attacker: ai, defender: Self.fighter(), bag: BattleBag(["full-heal": 1, "awakening": 1]),
-            typeChart: EngineTests.chart, difficulty: .hard
-        )
-        #expect(pick?.name == "awakening")
+        #expect(Self.aiPick(ai, bag: ["full-heal": 1, "awakening": 1])?.name == "awakening")
     }
 
     @Test("The AI boosts its attacking stat early on")
     func aiSetsUp() {
-        let pick = ItemStrategy.pick(
-            attacker: Self.fighter(speed: 200), defender: Self.fighter(speed: 10),
-            bag: BattleBag(["x-attack": 1, "x-sp-atk": 1]),
-            typeChart: EngineTests.chart, difficulty: .hard
-        )
+        let pick = Self.aiPick(Self.fighter(speed: 200), against: Self.fighter(speed: 10), bag: ["x-attack": 1, "x-sp-atk": 1])
         #expect(pick?.name == "x-attack")
     }
 
@@ -293,11 +289,43 @@ struct ItemTests {
         var recharging = Self.fighter()
         recharging.currentHP = 5
         recharging.mustRecharge = true
-        let potions = BattleBag(["potion": 1])
-        #expect(ItemStrategy.pick(attacker: Self.fighter(), defender: Self.fighter(), bag: .empty, typeChart: EngineTests.chart, difficulty: .hard) == nil)
-        #expect(ItemStrategy.pick(attacker: recharging, defender: Self.fighter(), bag: potions, typeChart: EngineTests.chart, difficulty: .hard) == nil)
+        #expect(Self.aiPick(Self.fighter(), bag: [:]) == nil)
+        #expect(Self.aiPick(recharging, bag: ["potion": 1]) == nil)
         var healthy = Self.fighter()
         healthy.turnsActive = 3
-        #expect(ItemStrategy.pick(attacker: healthy, defender: Self.fighter(), bag: potions, typeChart: EngineTests.chart, difficulty: .hard) == nil)
+        #expect(Self.aiPick(healthy, bag: ["potion": 1]) == nil)
+    }
+}
+
+/// Pins down `BattleState.apply(_:)`: a copy that follows the engine's
+/// events ends up where the engine did.
+@Suite("Event playback")
+struct EventPlaybackTests {
+    @Test("Applying a round's events reproduces the engine's HP, bags and item counts")
+    func followsEngine() {
+        var player = ItemTests.fighter(name: "Player", speed: 200)
+        player.currentHP = player.maxHP / 3
+        player.status = .burn
+        var engine = ItemTests.engine(
+            player: player, opponent: ItemTests.fighter(name: "Opponent"),
+            playerBag: BattleBag(["full-restore": 1, "potion": 2])
+        )
+        var copy = engine.state
+        for event in ItemTests.resolve(&engine, player: .item(ItemTests.item("full-restore"))) {
+            copy.apply(event)
+        }
+        #expect(copy.player.currentHP == engine.state.player.currentHP)
+        #expect(copy.opponent.currentHP == engine.state.opponent.currentHP)
+        #expect(copy.player.status == engine.state.player.status)
+        #expect(copy.playerBag == engine.state.playerBag)
+        #expect(copy.playerItemsUsed == engine.state.playerItemsUsed)
+    }
+
+    @Test("A thrown ball comes out of the bag but doesn't count as an item use")
+    func ballPlayback() {
+        var state = BattleState(player: ItemTests.fighter(), opponent: ItemTests.fighter(), playerBag: BattleBag(["poke-ball": 2]))
+        state.apply(.usedItem(.player, itemName: "poke-ball"))
+        #expect(state.playerBag.count(of: "poke-ball") == 1)
+        #expect(state.playerItemsUsed == 0)
     }
 }

@@ -16,9 +16,11 @@ public struct BattleState: Sendable {
     /// How many items each side may use this battle; `nil` for no limit.
     /// Usually ``BattleRules/itemsPerBattle``.
     public var itemUseLimit: Int?
-    /// Items each side has used so far.
+    /// Items each side has used so far. Poké Balls don't count.
     public var playerItemsUsed = 0
     public var opponentItemsUsed = 0
+    /// Set when the opponent is a wild Pokémon the player can catch.
+    public var wild: WildEncounter?
     /// Internal so hosts can't bypass the engine's phase rules. Hosts learn
     /// that the battle is over from ``Event/ended(winner:)``.
     var phase: Phase = .selectingMove
@@ -28,13 +30,15 @@ public struct BattleState: Sendable {
         opponent: Combatant,
         playerBag: BattleBag = .empty,
         opponentBag: BattleBag = .empty,
-        itemUseLimit: Int? = nil
+        itemUseLimit: Int? = nil,
+        wild: WildEncounter? = nil
     ) {
         self.player = player
         self.opponent = opponent
         self.playerBag = playerBag
         self.opponentBag = opponentBag
         self.itemUseLimit = itemUseLimit
+        self.wild = wild
     }
 
     /// The bag of `side`.
@@ -52,10 +56,45 @@ public struct BattleState: Sendable {
         itemUseLimit.map { max(0, $0 - itemsUsed(by: side)) }
     }
 
-    /// Whether `side` can use any item at all right now: it carries one,
-    /// hasn't reached the limit, and isn't due to recharge.
+    /// The combatant on `side`.
+    public func combatant(_ side: Side) -> Combatant {
+        side == .player ? player : opponent
+    }
+
+    /// Whether `side` has an item it could use right now (see
+    /// ``canUse(_:by:)``).
     public func canUseItems(_ side: Side) -> Bool {
-        let combatant = side == .player ? player : opponent
-        return !bag(for: side).isEmpty && itemUsesLeft(for: side) != 0 && !combatant.mustRecharge
+        bag(for: side).items.contains { canUse($0, by: side) }
+    }
+
+    /// Whether `side` may use items this turn at all, whatever is in its
+    /// bag: it isn't due to recharge, and it has item uses left or a wild
+    /// opponent to throw a Poké Ball at (balls don't count toward the
+    /// limit). For a bag button that stays open to browse.
+    public func mayUseItems(_ side: Side) -> Bool {
+        !combatant(side).mustRecharge && (itemUsesLeft(for: side) != 0 || canCatch(by: side))
+    }
+
+    /// The one rule for whether `side` can use `item` right now, followed by
+    /// the engine, the AI and the UI: it has one, isn't due to recharge,
+    /// and the item would do something. For an item on the user's own
+    /// Pokémon that means uses left (``itemUseLimit``) and an effect
+    /// (``BattleItem/hasEffect(on:)``); for a Poké Ball, a catchable
+    /// opponent (``canCatch(by:)``), with no limit.
+    public func canUse(_ item: BattleItem, by side: Side) -> Bool {
+        let user = combatant(side)
+        guard bag(for: side).count(of: item.name) > 0, !user.mustRecharge else { return false }
+        switch item.target {
+        case .opponent:
+            return item.catchBonus != nil && canCatch(by: side)
+        case .user:
+            return itemUsesLeft(for: side) != 0 && item.hasEffect(on: user)
+        }
+    }
+
+    /// Whether `side` can throw a Poké Ball: only the player, only in a
+    /// wild battle, and only at a species that can be caught.
+    public func canCatch(by side: Side) -> Bool {
+        side == .player && wild != nil && opponent.captureRate != nil && !opponent.isFainted
     }
 }
