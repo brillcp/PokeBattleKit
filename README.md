@@ -178,7 +178,7 @@ The remaining weights are public in `MoveScoring.Weights`:
 | `horizon` | 2 | How many future actions boosts, statuses and heals are valued over |
 | `repeatPenalty` | 3 | Mild penalty per turn of repeating a move, to vary near-equal picks |
 
-See [`MoveScoring.swift`](Sources/PokeBattleAI/MoveScoring.swift) for the full list.
+See [`MoveScoring+Weights.swift`](Sources/PokeBattleAI/MoveScoring+Weights.swift) for the full list.
 
 ## Concurrency
 
@@ -235,7 +235,7 @@ Sources/
     PokeAPI/                PokeAPIMove, PokeAPIType (decoding only)
     Protocols/              MoveData, PokemonData, TypeEffectivenessProviding
     TypeChart/              TypeChart, TypeMatchup
-  PokeBattleAI/             Difficulty, MoveScoring, MoveStrategy, ItemStrategy, LoadoutStrategy, MatchmakingStrategy, PokemonStrength, strength-ratings.json
+  PokeBattleAI/             Difficulty, MoveScoring (+Weights, +Outlook, +Damage, +Effects), MoveStrategy, ItemStrategy, LoadoutStrategy, MatchmakingStrategy, PokemonStrength, strength-ratings.json
   PokeBattleMultiplayer/    PeerBattle (two-device turn protocol), BattleMessage, TurnMessage, ChallengePayload
   PokeBattleKit/            Umbrella module re-exporting the three
 Tests/PokeBattleKitTests/
