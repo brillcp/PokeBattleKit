@@ -71,6 +71,8 @@ for event in events {
 }
 ```
 
+Every event except `.ended` happens to one side, which `event.side` reports. `event.mapSides(_:)` rewrites the sides (`event.mirrored` flips them).
+
 ### Items
 
 Each side can bring a bag of items (`BattleBag`, any number of each) and use one instead of a move, up to `BattleRules.itemsPerBattle` (3 by default; `BattleState` takes the rules) per battle. `BattleItem.all` lists the supported items, by PokeAPI name: potions and other healing items, status cures and X items. Using an item takes the turn and happens before any move. Fixed heals scale with the battle's HP bar.
@@ -219,8 +221,6 @@ CALIBRATE=1 swift test -c release -Xswiftc -enable-testing --filter calibrateDif
 ## Modernization
 
 The Swift Testing suite follows the `modernize-tests` guidance from the **agent skills Apple ships for Xcode's coding assistant** (export them with `xcrun agent skills export --output-dir <path>`): descriptive test names, parameterized tests, and `#require` for preconditions.
-
-Separately, a Swift 6 concurrency pass removed the `nonisolated(unsafe)` globals; since 0.2.5 the kit has no networking or global state at all.
 
 ## Architecture
 

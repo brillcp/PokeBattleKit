@@ -81,40 +81,80 @@ public enum Event: Sendable, Codable {
     /// a winner; `nil` is available to hosts that model draws or forfeits.
     case ended(winner: Side?)
 
-    // MARK: - Perspective
+    // MARK: - Sides
+
+    /// The combatant the event happens to (see ``Event``); `nil` for
+    /// ``ended(winner:)``, which is about the battle rather than a side.
+    public var side: Side? {
+        switch self {
+        case .used(let side, _),
+             .usedItem(let side, _),
+             .statusCured(let side, _),
+             .ballShook(let side, _),
+             .caught(let side),
+             .brokeFree(let side),
+             .missed(let side),
+             .damaged(let side, _, _, _),
+             .statusApplied(let side, _),
+             .statusTick(let side, _, _),
+             .statChanged(let side, _, _),
+             .healed(let side, _),
+             .recoil(let side, _),
+             .recharging(let side),
+             .wokeUp(let side),
+             .fastAsleep(let side),
+             .frozenSolid(let side),
+             .thawed(let side),
+             .fullyParalyzed(let side),
+             .lostFocus(let side),
+             .flinched(let side),
+             .failed(let side),
+             .hitCount(let side, _),
+             .fainted(let side):
+            side
+        case .ended:
+            nil
+        }
+    }
+
+    /// The same event with every ``Side`` in it (including the winner)
+    /// replaced by `transform`'s result, the rest unchanged.
+    public func mapSides(_ transform: (Side) -> Side) -> Event {
+        switch self {
+        case .used(let side, let moveName): .used(transform(side), moveName: moveName)
+        case .usedItem(let side, let itemName): .usedItem(transform(side), itemName: itemName)
+        case .statusCured(let side, let status): .statusCured(transform(side), status)
+        case .ballShook(let side, let count): .ballShook(transform(side), count: count)
+        case .caught(let side): .caught(transform(side))
+        case .brokeFree(let side): .brokeFree(transform(side))
+        case .missed(let side): .missed(transform(side))
+        case .damaged(let side, let amount, let effectiveness, let crit): .damaged(transform(side), amount: amount, effectiveness: effectiveness, crit: crit)
+        case .statusApplied(let side, let status): .statusApplied(transform(side), status)
+        case .statusTick(let side, let status, let amount): .statusTick(transform(side), status, amount: amount)
+        case .statChanged(let side, let stat, let delta): .statChanged(transform(side), stat: stat, delta: delta)
+        case .healed(let side, let amount): .healed(transform(side), amount: amount)
+        case .recoil(let side, let amount): .recoil(transform(side), amount: amount)
+        case .recharging(let side): .recharging(transform(side))
+        case .wokeUp(let side): .wokeUp(transform(side))
+        case .fastAsleep(let side): .fastAsleep(transform(side))
+        case .frozenSolid(let side): .frozenSolid(transform(side))
+        case .thawed(let side): .thawed(transform(side))
+        case .fullyParalyzed(let side): .fullyParalyzed(transform(side))
+        case .lostFocus(let side): .lostFocus(transform(side))
+        case .flinched(let side): .flinched(transform(side))
+        case .failed(let side): .failed(transform(side))
+        case .hitCount(let side, let count): .hitCount(transform(side), count: count)
+        case .fainted(let side): .fainted(transform(side))
+        case .ended(let winner): .ended(winner: winner.map(transform))
+        }
+    }
 
     /// The same event seen from the other side: every ``Side`` flipped, the
     /// rest unchanged. For networked battles, where one device resolves
     /// rounds from its own perspective and the other plays them mirrored so
     /// its own combatant is always ``Side/player``.
     public var mirrored: Event {
-        switch self {
-        case .used(let s, let m): .used(s.opposite, moveName: m)
-        case .usedItem(let s, let i): .usedItem(s.opposite, itemName: i)
-        case .statusCured(let s, let st): .statusCured(s.opposite, st)
-        case .ballShook(let s, let n): .ballShook(s.opposite, count: n)
-        case .caught(let s): .caught(s.opposite)
-        case .brokeFree(let s): .brokeFree(s.opposite)
-        case .missed(let s): .missed(s.opposite)
-        case .damaged(let s, let a, let e, let c): .damaged(s.opposite, amount: a, effectiveness: e, crit: c)
-        case .statusApplied(let s, let st): .statusApplied(s.opposite, st)
-        case .statusTick(let s, let st, let a): .statusTick(s.opposite, st, amount: a)
-        case .statChanged(let s, let st, let d): .statChanged(s.opposite, stat: st, delta: d)
-        case .healed(let s, let a): .healed(s.opposite, amount: a)
-        case .recoil(let s, let a): .recoil(s.opposite, amount: a)
-        case .recharging(let s): .recharging(s.opposite)
-        case .wokeUp(let s): .wokeUp(s.opposite)
-        case .fastAsleep(let s): .fastAsleep(s.opposite)
-        case .frozenSolid(let s): .frozenSolid(s.opposite)
-        case .thawed(let s): .thawed(s.opposite)
-        case .fullyParalyzed(let s): .fullyParalyzed(s.opposite)
-        case .lostFocus(let s): .lostFocus(s.opposite)
-        case .flinched(let s): .flinched(s.opposite)
-        case .failed(let s): .failed(s.opposite)
-        case .hitCount(let s, let n): .hitCount(s.opposite, count: n)
-        case .fainted(let s): .fainted(s.opposite)
-        case .ended(let w): .ended(winner: w?.opposite)
-        }
+        mapSides(\.opposite)
     }
 
     // MARK: - Codable
@@ -126,70 +166,47 @@ public enum Event: Sendable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let type = try c.decode(String.self, forKey: .type)
+        if type == "ended" {
+            self = .ended(winner: try c.decodeIfPresent(Side.self, forKey: .winner))
+            return
+        }
+        let side = try c.decode(Side.self, forKey: .side)
         switch type {
         case "used":
-            self = .used(try c.decode(Side.self, forKey: .side), moveName: try c.decode(String.self, forKey: .moveName))
+            self = .used(side, moveName: try c.decode(String.self, forKey: .moveName))
         case "usedItem":
-            self = .usedItem(try c.decode(Side.self, forKey: .side), itemName: try c.decode(String.self, forKey: .itemName))
+            self = .usedItem(side, itemName: try c.decode(String.self, forKey: .itemName))
         case "statusCured":
-            self = .statusCured(try c.decode(Side.self, forKey: .side), try c.decode(Status.self, forKey: .status))
+            self = .statusCured(side, try c.decode(Status.self, forKey: .status))
         case "ballShook":
-            self = .ballShook(try c.decode(Side.self, forKey: .side), count: try c.decode(Int.self, forKey: .count))
-        case "caught":
-            self = .caught(try c.decode(Side.self, forKey: .side))
-        case "brokeFree":
-            self = .brokeFree(try c.decode(Side.self, forKey: .side))
-        case "missed":
-            self = .missed(try c.decode(Side.self, forKey: .side))
+            self = .ballShook(side, count: try c.decode(Int.self, forKey: .count))
+        case "caught": self = .caught(side)
+        case "brokeFree": self = .brokeFree(side)
+        case "missed": self = .missed(side)
         case "damaged":
-            self = .damaged(
-                try c.decode(Side.self, forKey: .side),
-                amount: try c.decode(Int.self, forKey: .amount),
-                effectiveness: try c.decode(Double.self, forKey: .effectiveness),
-                crit: try c.decode(Bool.self, forKey: .crit)
-            )
+            self = .damaged(side, amount: try c.decode(Int.self, forKey: .amount), effectiveness: try c.decode(Double.self, forKey: .effectiveness), crit: try c.decode(Bool.self, forKey: .crit))
         case "statusApplied":
-            self = .statusApplied(try c.decode(Side.self, forKey: .side), try c.decode(Status.self, forKey: .status))
+            self = .statusApplied(side, try c.decode(Status.self, forKey: .status))
         case "statusTick":
-            self = .statusTick(
-                try c.decode(Side.self, forKey: .side),
-                try c.decode(Status.self, forKey: .status),
-                amount: try c.decode(Int.self, forKey: .amount)
-            )
+            self = .statusTick(side, try c.decode(Status.self, forKey: .status), amount: try c.decode(Int.self, forKey: .amount))
         case "statChanged":
-            self = .statChanged(
-                try c.decode(Side.self, forKey: .side),
-                stat: try c.decode(String.self, forKey: .stat),
-                delta: try c.decode(Int.self, forKey: .delta)
-            )
+            self = .statChanged(side, stat: try c.decode(String.self, forKey: .stat), delta: try c.decode(Int.self, forKey: .delta))
         case "healed":
-            self = .healed(try c.decode(Side.self, forKey: .side), amount: try c.decode(Int.self, forKey: .amount))
+            self = .healed(side, amount: try c.decode(Int.self, forKey: .amount))
         case "recoil":
-            self = .recoil(try c.decode(Side.self, forKey: .side), amount: try c.decode(Int.self, forKey: .amount))
-        case "recharging":
-            self = .recharging(try c.decode(Side.self, forKey: .side))
-        case "wokeUp":
-            self = .wokeUp(try c.decode(Side.self, forKey: .side))
-        case "fastAsleep":
-            self = .fastAsleep(try c.decode(Side.self, forKey: .side))
-        case "frozenSolid":
-            self = .frozenSolid(try c.decode(Side.self, forKey: .side))
-        case "thawed":
-            self = .thawed(try c.decode(Side.self, forKey: .side))
-        case "fullyParalyzed":
-            self = .fullyParalyzed(try c.decode(Side.self, forKey: .side))
-        case "lostFocus":
-            self = .lostFocus(try c.decode(Side.self, forKey: .side))
-        case "flinched":
-            self = .flinched(try c.decode(Side.self, forKey: .side))
-        case "failed":
-            self = .failed(try c.decode(Side.self, forKey: .side))
+            self = .recoil(side, amount: try c.decode(Int.self, forKey: .amount))
+        case "recharging": self = .recharging(side)
+        case "wokeUp": self = .wokeUp(side)
+        case "fastAsleep": self = .fastAsleep(side)
+        case "frozenSolid": self = .frozenSolid(side)
+        case "thawed": self = .thawed(side)
+        case "fullyParalyzed": self = .fullyParalyzed(side)
+        case "lostFocus": self = .lostFocus(side)
+        case "flinched": self = .flinched(side)
+        case "failed": self = .failed(side)
         case "hitCount":
-            self = .hitCount(try c.decode(Side.self, forKey: .side), count: try c.decode(Int.self, forKey: .count))
-        case "fainted":
-            self = .fainted(try c.decode(Side.self, forKey: .side))
-        case "ended":
-            self = .ended(winner: try c.decodeIfPresent(Side.self, forKey: .winner))
+            self = .hitCount(side, count: try c.decode(Int.self, forKey: .count))
+        case "fainted": self = .fainted(side)
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown event type: \(type)")
         }
@@ -197,94 +214,71 @@ public enum Event: Sendable, Codable {
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(side, forKey: .side)
         switch self {
-        case .used(let side, let moveName):
+        case .used(_, let moveName):
             try c.encode("used", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(moveName, forKey: .moveName)
-        case .usedItem(let side, let itemName):
+        case .usedItem(_, let itemName):
             try c.encode("usedItem", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(itemName, forKey: .itemName)
-        case .statusCured(let side, let status):
+        case .statusCured(_, let status):
             try c.encode("statusCured", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(status, forKey: .status)
-        case .ballShook(let side, let count):
+        case .ballShook(_, let count):
             try c.encode("ballShook", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(count, forKey: .count)
-        case .caught(let side):
+        case .caught:
             try c.encode("caught", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .brokeFree(let side):
+        case .brokeFree:
             try c.encode("brokeFree", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .missed(let side):
+        case .missed:
             try c.encode("missed", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .damaged(let side, let amount, let effectiveness, let crit):
+        case .damaged(_, let amount, let effectiveness, let crit):
             try c.encode("damaged", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(amount, forKey: .amount)
             try c.encode(effectiveness, forKey: .effectiveness)
             try c.encode(crit, forKey: .crit)
-        case .statusApplied(let side, let status):
+        case .statusApplied(_, let status):
             try c.encode("statusApplied", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(status, forKey: .status)
-        case .statusTick(let side, let status, let amount):
+        case .statusTick(_, let status, let amount):
             try c.encode("statusTick", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(status, forKey: .status)
             try c.encode(amount, forKey: .amount)
-        case .statChanged(let side, let stat, let delta):
+        case .statChanged(_, let stat, let delta):
             try c.encode("statChanged", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(stat, forKey: .stat)
             try c.encode(delta, forKey: .delta)
-        case .healed(let side, let amount):
+        case .healed(_, let amount):
             try c.encode("healed", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(amount, forKey: .amount)
-        case .recoil(let side, let amount):
+        case .recoil(_, let amount):
             try c.encode("recoil", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(amount, forKey: .amount)
-        case .recharging(let side):
+        case .recharging:
             try c.encode("recharging", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .wokeUp(let side):
+        case .wokeUp:
             try c.encode("wokeUp", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .fastAsleep(let side):
+        case .fastAsleep:
             try c.encode("fastAsleep", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .frozenSolid(let side):
+        case .frozenSolid:
             try c.encode("frozenSolid", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .thawed(let side):
+        case .thawed:
             try c.encode("thawed", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .fullyParalyzed(let side):
+        case .fullyParalyzed:
             try c.encode("fullyParalyzed", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .lostFocus(let side):
+        case .lostFocus:
             try c.encode("lostFocus", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .flinched(let side):
+        case .flinched:
             try c.encode("flinched", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .failed(let side):
+        case .failed:
             try c.encode("failed", forKey: .type)
-            try c.encode(side, forKey: .side)
-        case .hitCount(let side, let count):
+        case .hitCount(_, let count):
             try c.encode("hitCount", forKey: .type)
-            try c.encode(side, forKey: .side)
             try c.encode(count, forKey: .count)
-        case .fainted(let side):
+        case .fainted:
             try c.encode("fainted", forKey: .type)
-            try c.encode(side, forKey: .side)
         case .ended(let winner):
             try c.encode("ended", forKey: .type)
             try c.encodeIfPresent(winner, forKey: .winner)

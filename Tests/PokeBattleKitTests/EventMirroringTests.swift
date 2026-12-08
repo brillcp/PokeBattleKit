@@ -4,7 +4,8 @@ import Testing
 @testable import PokeBattleAI
 @testable import PokeBattleMultiplayer
 
-/// Pins down `Event.mirrored`: every side flips, nothing else changes.
+/// Pins down `Event.mirrored` (every side flips, nothing else changes),
+/// `Event.side` and the JSON form.
 @Suite("Event mirroring")
 struct EventMirroringTests {
     /// One of every case, each happening to the player.
@@ -58,5 +59,33 @@ struct EventMirroringTests {
     @Test("A draw stays a draw")
     func draw() throws {
         #expect(try Self.json(Event.ended(winner: nil).mirrored) == Self.json(.ended(winner: nil)))
+    }
+
+    @Test("Reports the side it happens to", arguments: events)
+    func side(_ event: Event) {
+        if case .ended = event {
+            #expect(event.side == nil)
+        } else {
+            #expect(event.side == .player)
+            #expect(event.mirrored.side == .opponent)
+        }
+    }
+
+    @Test("Decodes what it encodes", arguments: events)
+    func codingRoundTrip(_ event: Event) throws {
+        let decoded = try JSONDecoder().decode(Event.self, from: JSONEncoder().encode(event))
+        #expect(try Self.json(decoded) == Self.json(event))
+    }
+
+    @Test("Keeps its wire format", arguments: [
+        (Event.damaged(.player, amount: 42, effectiveness: 2, crit: true),
+         #"{"type":"damaged","side":"player","amount":42,"effectiveness":2,"crit":true}"#),
+        (.statusTick(.opponent, .poison, amount: 6), #"{"type":"statusTick","side":"opponent","status":"poison","amount":6}"#),
+        (.caught(.opponent), #"{"type":"caught","side":"opponent"}"#),
+        (.ended(winner: nil), #"{"type":"ended"}"#),
+    ])
+    func wireFormat(_ event: Event, json: String) throws {
+        let expected = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: AnyHashable])
+        #expect(try Self.json(event) == expected)
     }
 }
