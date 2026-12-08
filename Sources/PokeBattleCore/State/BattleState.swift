@@ -91,7 +91,7 @@ public struct BattleState: Sendable {
         guard bag(for: side).count(of: item.name) > 0, !user.mustRecharge else { return false }
         switch item.target {
         case .opponent:
-            return item.catchBonus != nil && canCatch(by: side)
+            return item.isPokeBall && canCatch(by: side)
         case .user:
             return itemUsesLeft(for: side) != 0 && item.hasEffect(on: user)
         }

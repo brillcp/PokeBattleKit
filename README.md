@@ -91,7 +91,7 @@ let events = engine.resolveRound(player: .item(BattleItem.named("hyper-potion")!
 // .usedItem, then .healed / .statusCured / .statChanged; .failed if the item can't be used
 ```
 
-Each item is a list of `BattleItem.Effect`s (heal, cure, boost, catch) with a `target` (the user's own Pokémon, or the opponent for a Poké Ball). `BattleState.canUse(_:by:)` is the one rule for whether an item can be used right now; the engine, `ItemStrategy` and your UI all follow it. `BattleState.apply(_:)` plays events onto a copy of the state, for a screen that updates as a turn plays out or a device without an engine.
+Each item is a list of `BattleItem.Effect`s (heal, cure, boost, catch) with a `target` (the user's own Pokémon, or the opponent for a Poké Ball; `targetSide(whenUsedBy:)` gives the side, and `isPokeBall` tells balls apart). `BattleState.canUse(_:by:)` is the one rule for whether an item can be used right now; the engine, `ItemStrategy` and your UI all follow it. `BattleState.apply(_:)` plays events onto a copy of the state, for a screen that updates as a turn plays out or a device without an engine.
 
 ### Catching
 

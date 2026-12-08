@@ -73,6 +73,16 @@ struct ItemTests {
 
     // MARK: Bag
 
+    @Test("An item acts on the user's own Pokémon; a Poké Ball on the opponent", arguments: [
+        ("hyper-potion", false), ("full-heal", false), ("x-attack", false), ("poke-ball", true), ("master-ball", true),
+    ])
+    func targetSide(_ name: String, isBall: Bool) throws {
+        let item = try #require(BattleItem.named(name))
+        #expect(item.isPokeBall == isBall)
+        #expect(item.targetSide(whenUsedBy: .player) == (isBall ? .opponent : .player))
+        #expect(item.targetSide(whenUsedBy: .opponent) == (isBall ? .player : .opponent))
+    }
+
     @Test("A bag holds any number of a supported item, and no unsupported ones")
     func bagAdd() {
         var bag = BattleBag()

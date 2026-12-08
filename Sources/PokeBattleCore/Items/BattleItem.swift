@@ -81,8 +81,18 @@ public struct BattleItem: Sendable, Hashable, Codable {
     /// Who the item acts on: the opponent for a Poké Ball, otherwise the
     /// user's own Pokémon.
     public var target: Target {
-        catchBonus == nil ? .user : .opponent
+        isPokeBall ? .opponent : .user
     }
+
+    /// The side the item acts on when `side` uses it: its own Pokémon, or
+    /// the opponent's for a Poké Ball.
+    public func targetSide(whenUsedBy side: Side) -> Side {
+        target == .user ? side : side.opposite
+    }
+
+    /// Whether it's a Poké Ball: it catches the opponent rather than
+    /// helping the user.
+    public var isPokeBall: Bool { catchBonus != nil }
 
     /// Whether using it counts toward ``BattleState/itemUseLimit``. Items
     /// for the user's own Pokémon do; Poké Balls don't.
