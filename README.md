@@ -36,7 +36,7 @@ Used in [PokedexUI](https://github.com/brillcp/pokedexui). Written by [Viktor Gi
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/brillcp/PokeBattleKit", .upToNextMajor(from: "0.3.0"))
+    .package(url: "https://github.com/brillcp/PokeBattleKit", .upToNextMajor(from: "0.2.5"))
 ]
 ```
 
@@ -220,7 +220,7 @@ CALIBRATE=1 swift test -c release -Xswiftc -enable-testing --filter calibrateDif
 
 The Swift Testing suite follows the `modernize-tests` guidance from the **agent skills Apple ships for Xcode's coding assistant** (export them with `xcrun agent skills export --output-dir <path>`): descriptive test names, parameterized tests, and `#require` for preconditions.
 
-Separately, a Swift 6 concurrency pass removed the `nonisolated(unsafe)` globals; since 0.3.0 the kit has no networking or global state at all.
+Separately, a Swift 6 concurrency pass removed the `nonisolated(unsafe)` globals; since 0.2.5 the kit has no networking or global state at all.
 
 ## Architecture
 
