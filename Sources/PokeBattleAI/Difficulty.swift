@@ -1,7 +1,9 @@
+import PokeBattleCore
+
 /// How hard the AI opponent is.
 ///
 /// The main lever is the classic one: the opponent's level
-/// (``opponentLevelOffset``, applied by ``BattleRules/opponentLevel(for:)``).
+/// (``opponentLevelOffset``, applied by ``PokeBattleCore/BattleRules/opponentLevel(for:)``).
 /// The offsets are calibrated with the balance simulation so a player who
 /// plays well wins about ``targetPlayerWinRate`` of battles: 90% on easy,
 /// 50% on fair, 20% on hard. The AI's play style changes with it, through
@@ -37,5 +39,13 @@ public enum Difficulty: String, Sendable, Codable, CaseIterable {
         case .fair: 0.5
         case .hard: 0.2
         }
+    }
+}
+
+public extension BattleRules {
+    /// The AI opponent's level at `difficulty`: ``level`` plus
+    /// ``Difficulty/opponentLevelOffset``, kept within 1...100.
+    func opponentLevel(for difficulty: Difficulty) -> Int {
+        min(100, max(1, level + difficulty.opponentLevelOffset))
     }
 }

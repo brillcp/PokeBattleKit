@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down the two-device turn protocol: two `PeerBattle`s wired straight
 /// to each other, with no transport.
@@ -15,7 +17,7 @@ struct PeerBattleTests {
         """
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return Move(from: try! decoder.decode(APIMoveResponse.self, from: Data(json.utf8)))
+        return Move(pokeAPI: try! decoder.decode(PokeAPIMove.self, from: Data(json.utf8)))
     }()
 
     /// A host and a guest set up for the same battle, each from its own side.
@@ -44,8 +46,8 @@ struct PeerBattleTests {
             )
         }
 
-        mutating func hostCommits() { run(host.commit(strike), from: .host) }
-        mutating func guestCommits() { run(guest.commit(strike), from: .guest) }
+        mutating func hostCommits() { run(host.commit(.move(strike)), from: .host) }
+        mutating func guestCommits() { run(guest.commit(.move(strike)), from: .guest) }
         mutating func guestUses(_ item: BattleItem) { run(guest.commit(.item(item)), from: .guest) }
 
         /// Carry out `steps` from one device, delivering its messages to the
@@ -82,7 +84,7 @@ struct PeerBattleTests {
         pair.guestCommits()
         #expect(!pair.hostPlayed.isEmpty)
         #expect(try Self.json(pair.guestPlayed) == Self.json(pair.hostPlayed.map(\.mirrored)))
-        #expect(pair.host.committedMove == nil && pair.guest.committedMove == nil)
+        #expect(pair.host.committedAction == nil && pair.guest.committedAction == nil)
     }
 
     @Test("Resolves when the guest commits first")
@@ -98,7 +100,7 @@ struct PeerBattleTests {
     @Test("Tells the side that hasn't committed yet that the peer has")
     func peerCommittedPrompt() {
         var pair = Pair()
-        let steps = pair.guest.commit(Self.strike)
+        let steps = pair.guest.commit(.move(Self.strike))
         guard case .send(let message) = steps.first else {
             Issue.record("Committing should send the move")
             return
@@ -135,7 +137,7 @@ struct PeerBattleTests {
     func singleCommit() {
         var pair = Pair()
         pair.hostCommits()
-        #expect(pair.host.commit(Self.strike).isEmpty)
+        #expect(pair.host.commit(.move(Self.strike)).isEmpty)
         #expect(pair.host.turnNumber == 1)
     }
 
@@ -195,7 +197,7 @@ struct PeerBattleTests {
         pair.hostCommits()
         let steps = pair.host.receive(.moveCommitted(moveName: "hyper-beam", turnNumber: 1))
         #expect(!steps.contains { if case .play = $0 { true } else { false } })
-        #expect(pair.host.committedMove != nil, "The round isn't resolved")
+        #expect(pair.host.committedAction != nil, "The round isn't resolved")
     }
 }
 

@@ -1,11 +1,9 @@
 import Foundation
 
-/// A move as loaded from PokeAPI by ``PokeBattleKit/initialize()``.
+/// A move as loaded from PokeAPI, built with ``init(pokeAPI:)``.
 ///
 /// Fields mirror PokeAPI's `/move/{name}` response, flattened (the `meta`
-/// block's values default to "none"/0 when PokeAPI omits it). Look moves up
-/// with ``PokeBattleKit/move(named:)`` or ``PokeBattleKit/allMoves``, and
-/// convert to a ``MoveSnapshot`` to put them in a ``Combatant``.
+/// block's values default to "none"/0 when PokeAPI omits it). Convert to a ``MoveSnapshot`` to put them in a ``Combatant``.
 public struct Move: MoveData, Codable, Hashable, Sendable {
     public let name: String
     public let power: Int?
@@ -73,10 +71,11 @@ public struct Move: MoveData, Codable, Hashable, Sendable {
     }
 }
 
-// MARK: - Internal
+// MARK: - PokeAPI
 
-extension Move {
-    init(from response: APIMoveResponse) {
+public extension Move {
+    /// Builds a move from its PokeAPI `/move/{name}` response.
+    init(pokeAPI response: PokeAPIMove) {
         self.name = response.name
         self.power = response.power
         self.accuracy = response.accuracy

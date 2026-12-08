@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down the damage formula (level-50 stats, STAB, immunity, 4x
 /// weaknesses, crits, burn, multi-hit) and the

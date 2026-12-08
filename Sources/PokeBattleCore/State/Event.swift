@@ -2,7 +2,7 @@ import Foundation
 
 /// Discrete event emitted during a turn for sequential animation playback.
 ///
-/// ``BattleEngine/resolveRound(playerMove:opponentMove:)`` returns the
+/// ``BattleEngine/resolveRound(player:opponent:)`` returns the
 /// round's events in the order they happened. The engine has already applied
 /// all of them to its ``BattleEngine/state`` by the time you receive them, so
 /// a UI typically walks the list one event at a time, animating each (HP bar

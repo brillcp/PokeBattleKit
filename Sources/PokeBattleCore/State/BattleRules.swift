@@ -3,8 +3,8 @@
 /// Nothing about battle length is a fixed constant: it follows from two
 /// design choices.
 /// - ``level``: the player's level, and the base level both sides' HP is
-///   scaled from. The AI opponent's level varies with the difficulty
-///   (``opponentLevel(for:)``). Stats and damage use the main-series
+///   scaled from. PokeBattleAI varies the AI opponent's level with its
+///   difficulty (`opponentLevel(for:)`). Stats and damage use the main-series
 ///   formulas at each combatant's level.
 /// - ``referenceHitsToKO``: how many hits of a *reference attack* it should
 ///   take to knock out a *reference Pokémon*. The reference is an 80-power
@@ -36,12 +36,6 @@ public struct BattleRules: Sendable, Codable, Hashable {
 
     /// Level 50, fights of around six turns, 3 items per side.
     public static let standard = BattleRules()
-
-    /// The AI opponent's level at `difficulty`: ``level`` plus
-    /// ``Difficulty/opponentLevelOffset``, kept within 1...100.
-    public func opponentLevel(for difficulty: Difficulty) -> Int {
-        min(100, max(1, level + difficulty.opponentLevelOffset))
-    }
 
     /// Level 50 at real-game HP: faithful to the cartridge, but most
     /// fights end within two turns.

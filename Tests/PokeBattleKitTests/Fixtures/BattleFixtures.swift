@@ -1,4 +1,6 @@
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Real-world fixtures for whole-battle tests: the full 18-type chart, a
 /// cross-section of Pokémon with their actual base stats, and a catalogue of

@@ -1,4 +1,5 @@
 import Foundation
+import PokeBattleCore
 
 /// One device's half of a battle between two devices, with no networking:
 /// feed it this device's moves or items (`commit(_:)`) and the peer's
@@ -20,7 +21,7 @@ import Foundation
 ///
 /// ```swift
 /// var battle = PeerBattle(role: .host, state: state, typeChart: chart, peerMoves: theirMoves)
-/// for step in battle.commit(myMove) {
+/// for step in battle.commit(.move(myMove)) {
 ///     switch step {
 ///     case .send(let message): transport.send(.turn(message))
 ///     case .play(let events): await animate(events)
@@ -57,12 +58,6 @@ public struct PeerBattle: Sendable {
     /// This device's action for ``turnNumber``, until the round resolves.
     /// Commit nothing else while it's set.
     public private(set) var committedAction: BattleAction<Move>?
-
-    /// The committed action's move, if it's a move.
-    public var committedMove: Move? {
-        if case .move(let move)? = committedAction { return move }
-        return nil
-    }
 
     /// Host only.
     private var engine: BattleEngine?
@@ -102,11 +97,6 @@ public struct PeerBattle: Sendable {
         case .item(let item): .itemCommitted(itemName: item.name, turnNumber: turnNumber)
         }
         return [.send(message)] + resolveIfReady()
-    }
-
-    /// Commit this device's move for the next turn.
-    public mutating func commit(_ move: Move) -> [Step] {
-        commit(.move(move))
     }
 
     /// Handle a turn message from the peer. Stale, out-of-order and

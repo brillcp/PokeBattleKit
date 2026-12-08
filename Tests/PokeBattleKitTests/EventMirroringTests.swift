@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down `Event.mirrored`: every side flips, nothing else changes.
 @Suite("Event mirroring")

@@ -13,8 +13,8 @@ import Foundation
 ///
 /// ```swift
 /// var engine = BattleEngine(state: BattleState(player: me, opponent: foe),
-///                           typeChart: PokeBattleKit.typeChart)
-/// let events = engine.resolveRound(playerMove: myPick, opponentMove: aiPick)
+///                           typeChart: chart)
+/// let events = engine.resolveRound(player: .move(myPick), opponent: .move(aiPick))
 /// for event in events { await animate(event) }   // play back in order
 /// let hp = engine.state.player.currentHP          // final state after the round
 /// ```
@@ -22,9 +22,9 @@ import Foundation
 /// The engine is *not* deterministic: accuracy checks, crits, damage rolls,
 /// full paralysis, secondary-effect chances, sleep length and speed ties are
 /// all drawn from the generator passed to
-/// ``resolveRound(playerMove:opponentMove:using:)``, so a seeded generator
-/// replays a battle exactly; ``resolveRound(playerMove:opponentMove:)`` uses
-/// the system random number generator. The AI helpers in this package use
+/// ``resolveRound(player:opponent:using:)``, so a seeded generator
+/// replays a battle exactly; ``resolveRound(player:opponent:)`` uses the
+/// system random number generator. The AI helpers in this package use
 /// the deterministic
 /// ``DamageCalculator/estimateDamage(move:attacker:defender:typeChart:)``
 /// instead.
@@ -150,26 +150,6 @@ public struct BattleEngine: Sendable {
     ) -> [Event] {
         var generator = SystemRandomNumberGenerator()
         return resolveRound(player: player, opponent: opponent, using: &generator)
-    }
-
-    /// A round in which both sides use a move:
-    /// ``resolveRound(player:opponent:using:)`` with two move actions.
-    public mutating func resolveRound(
-        playerMove: some MoveData,
-        opponentMove: some MoveData,
-        using generator: inout some RandomNumberGenerator
-    ) -> [Event] {
-        resolveRound(player: .move(playerMove), opponent: .move(opponentMove), using: &generator)
-    }
-
-    /// ``resolveRound(playerMove:opponentMove:using:)`` with the system
-    /// random number generator.
-    public mutating func resolveRound(
-        playerMove: some MoveData,
-        opponentMove: some MoveData
-    ) -> [Event] {
-        var generator = SystemRandomNumberGenerator()
-        return resolveRound(playerMove: playerMove, opponentMove: opponentMove, using: &generator)
     }
 }
 

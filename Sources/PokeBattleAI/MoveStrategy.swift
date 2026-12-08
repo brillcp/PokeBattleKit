@@ -1,3 +1,5 @@
+import PokeBattleCore
+
 /// AI for in-battle move selection: the heuristic pick and the post-pick
 /// correction pipeline, applied to every chosen move whatever picked it
 /// (this heuristic, a player's assistant, or anything else).

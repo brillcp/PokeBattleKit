@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down the main-series rules added on top of the basic engine:
 /// level-50 stats, flinching, first-turn-only moves, Toxic, multi-hit
@@ -43,11 +45,11 @@ struct RealisticRulesTests {
     @Test("Fake Out makes a slower target flinch on the first turn only")
     func fakeOutFirstTurnOnly() {
         var engine = Self.engine(player: Self.fighter("Fast", speed: 120), opponent: Self.fighter("Slow", speed: 40))
-        let firstRound = engine.resolveRound(playerMove: Self.move("fake-out"), opponentMove: Self.move("tackle"))
+        let firstRound = engine.resolveRound(player: .move(Self.move("fake-out")), opponent: .move(Self.move("tackle")))
         #expect(firstRound.contains { if case .flinched(.opponent) = $0 { true } else { false } })
         #expect(!firstRound.contains { if case .used(.opponent, _) = $0 { true } else { false } })
 
-        let secondRound = engine.resolveRound(playerMove: Self.move("fake-out"), opponentMove: Self.splash)
+        let secondRound = engine.resolveRound(player: .move(Self.move("fake-out")), opponent: .move(Self.splash))
         #expect(secondRound.contains { if case .failed(.player) = $0 { true } else { false } })
     }
 
@@ -61,7 +63,7 @@ struct RealisticRulesTests {
             isRechargeMove: false, hasSelfDebuff: false, flinchChance: 100
         )
         var engine = Self.engine(player: Self.fighter("Slow", speed: 40), opponent: Self.fighter("Fast", speed: 120))
-        let events = engine.resolveRound(playerMove: flinching, opponentMove: Self.move("tackle"))
+        let events = engine.resolveRound(player: .move(flinching), opponent: .move(Self.move("tackle")))
         #expect(!events.contains { if case .flinched = $0 { true } else { false } })
     }
 
@@ -76,7 +78,7 @@ struct RealisticRulesTests {
         let maxHP = victim.baseMaxHP
         var ticks: [Int] = []
         for _ in 0..<3 {
-            let events = engine.resolveRound(playerMove: Self.splash, opponentMove: Self.splash)
+            let events = engine.resolveRound(player: .move(Self.splash), opponent: .move(Self.splash))
             for case .statusTick(.opponent, .poison, let amount) in events { ticks.append(amount) }
         }
         #expect(ticks == [maxHP / 16, maxHP * 2 / 16, maxHP * 3 / 16])
@@ -88,7 +90,7 @@ struct RealisticRulesTests {
         let toxic = Self.move("toxic")
         // Toxic is 90% accurate; retry until it lands.
         for _ in 0..<20 where engine.state.opponent.status == .none {
-            _ = engine.resolveRound(playerMove: toxic, opponentMove: Self.splash)
+            _ = engine.resolveRound(player: .move(toxic), opponent: .move(Self.splash))
         }
         #expect(engine.state.opponent.isBadlyPoisoned)
     }
@@ -97,7 +99,7 @@ struct RealisticRulesTests {
     func dreamEaterNeedsSleep() {
         let dreamEater = EngineTests.move(name: "dream-eater", power: 100, damageClass: "special", typeName: "psychic", drain: 50)
         var engine = Self.engine(player: Self.fighter("Player", speed: 120), opponent: Self.fighter("Target", speed: 40))
-        let events = engine.resolveRound(playerMove: dreamEater, opponentMove: Self.splash)
+        let events = engine.resolveRound(player: .move(dreamEater), opponent: .move(Self.splash))
         #expect(events.contains { if case .failed(.player) = $0 { true } else { false } })
         #expect(engine.state.opponent.currentHP == engine.state.opponent.maxHP)
     }
@@ -107,7 +109,7 @@ struct RealisticRulesTests {
     @Test("Double Kick hits twice, reported as one damage event and a hit count")
     func fixedMultiHit() {
         var engine = Self.engine(player: Self.fighter("Player", speed: 120), opponent: Self.fighter("Target", speed: 40))
-        let events = engine.resolveRound(playerMove: Self.move("double-kick"), opponentMove: Self.splash)
+        let events = engine.resolveRound(player: .move(Self.move("double-kick")), opponent: .move(Self.splash))
         let damage = events.compactMap { if case .damaged(.opponent, let amount, _, _) = $0 { amount } else { nil } }
         #expect(damage.count == 1)
         #expect(engine.state.opponent.maxHP - engine.state.opponent.currentHP == damage.first)
@@ -178,7 +180,7 @@ struct RealisticRulesTests {
         #expect(Self.move("shell-smash").statChanges.allSatisfy { $0.target == .user })
 
         var engine = Self.engine(player: Self.fighter("Player", speed: 120), opponent: Self.fighter("Target", speed: 40))
-        _ = engine.resolveRound(playerMove: Self.move("close-combat"), opponentMove: Self.splash)
+        _ = engine.resolveRound(player: .move(Self.move("close-combat")), opponent: .move(Self.splash))
         #expect(engine.state.player.stage(for: "defense") == -1)
         #expect(engine.state.player.stage(for: "special-defense") == -1)
         #expect(engine.state.opponent.statStages.isEmpty)
@@ -250,7 +252,7 @@ struct PokeAPIMoveDecodingTests {
     static func move(json: String) throws -> Move {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return Move(from: try decoder.decode(APIMoveResponse.self, from: Data(json.utf8)))
+        return Move(pokeAPI: try decoder.decode(PokeAPIMove.self, from: Data(json.utf8)))
     }
 
     static func json(name: String, power: Int, category: String, stat: String, change: Int) -> String {

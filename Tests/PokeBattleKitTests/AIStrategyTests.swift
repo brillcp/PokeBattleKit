@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down the heuristic AI: threat-aware and HP-aware scoring, the
 /// correction pipeline, difficulty-dependent move choice, and role-based

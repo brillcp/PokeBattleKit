@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down Poké Balls: the catch formula, ball bonuses, and catching in
 /// the engine.

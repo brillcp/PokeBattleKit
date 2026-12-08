@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down the stat stage multiplier table, including clamping to the
 /// -6...+6 stage range.

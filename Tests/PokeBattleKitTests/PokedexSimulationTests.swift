@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// AI-vs-AI battles across the whole Pokédex, with matchups picked the way
 /// the app picks them (`MatchmakingStrategy.pick`), checked for the properties
@@ -226,7 +228,7 @@ struct PokedexSimulationTests {
         }
     }
 
-    /// Regenerates `Sources/PokeBattleKit/Resources/strength-ratings.json`.
+    /// Regenerates `Sources/PokeBattleAI/Resources/strength-ratings.json`.
     /// Every Pokémon fights `GAMES` (default 80) random opponents at equal
     /// level, both sides playing fair; the results are fitted to
     /// Bradley-Terry strengths (an MM fit), shown on the Elo scale (mean
@@ -287,7 +289,7 @@ struct PokedexSimulationTests {
         encoder.outputFormatting = [.sortedKeys]
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/PokeBattleKit/Resources/strength-ratings.json")
+            .appendingPathComponent("Sources/PokeBattleAI/Resources/strength-ratings.json")
         try encoder.encode(table).write(to: url)
         let ranked = zip(Self.roster.map(\.pokemon.name), ratings).sorted { $0.1 > $1.1 }
         print("RATINGS wrote \(url.path)")

@@ -1,6 +1,8 @@
 import Foundation
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Headless AI-vs-AI battles over every ordered pair of fixture Pokémon.
 ///
@@ -145,7 +147,7 @@ struct BalanceSimulationTests {
             history[.player, default: []].append(playerMove.name)
             history[.opponent, default: []].append(opponentMove.name)
 
-            let events = engine.resolveRound(playerMove: playerMove, opponentMove: opponentMove, using: &generator)
+            let events = engine.resolveRound(player: .move(playerMove), opponent: .move(opponentMove), using: &generator)
             for event in events {
                 if case .ended(let winner) = event { return Outcome(winner: winner, turns: turn) }
             }

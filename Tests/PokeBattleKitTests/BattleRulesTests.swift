@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down battle rules that follow the main games: speed stat stages in
 /// turn order, sleep length, and type-based immunity to status conditions.
@@ -52,7 +54,7 @@ struct BattleRulesTests {
         var player = Self.combatant("Player", speed: 50)
         player.applyStage("speed", delta: 2)
         var engine = Self.engine(player: player, opponent: Self.combatant("Opponent", speed: 80))
-        let events = engine.resolveRound(playerMove: Self.splash, opponentMove: Self.splash)
+        let events = engine.resolveRound(player: .move(Self.splash), opponent: .move(Self.splash))
         let first = try #require(events.first)
         #expect(EngineTests.actingSide(of: first) == .player)
     }
@@ -67,10 +69,10 @@ struct BattleRulesTests {
         var engine = Self.engine(player: player, opponent: Self.combatant("Opponent", speed: 50))
 
         for _ in 0..<turns {
-            let events = engine.resolveRound(playerMove: Self.splash, opponentMove: Self.splash)
+            let events = engine.resolveRound(player: .move(Self.splash), opponent: .move(Self.splash))
             #expect(events.contains { if case .fastAsleep(.player) = $0 { true } else { false } })
         }
-        let wakeRound = engine.resolveRound(playerMove: Self.splash, opponentMove: Self.splash)
+        let wakeRound = engine.resolveRound(player: .move(Self.splash), opponent: .move(Self.splash))
         #expect(wakeRound.contains { if case .wokeUp(.player) = $0 { true } else { false } })
         #expect(engine.state.player.status == .none)
     }
@@ -82,15 +84,15 @@ struct BattleRulesTests {
         var engine = Self.engine(player: player, opponent: Self.combatant("Opponent", speed: 50))
         let rest = EngineTests.move(name: "rest", power: nil, damageClass: "status", typeName: "psychic")
 
-        _ = engine.resolveRound(playerMove: rest, opponentMove: Self.splash)
+        _ = engine.resolveRound(player: .move(rest), opponent: .move(Self.splash))
         #expect(engine.state.player.currentHP == 50 + player.baseMaxHP)
         #expect(engine.state.player.status == .sleep)
 
         for _ in 0..<2 {
-            let events = engine.resolveRound(playerMove: Self.splash, opponentMove: Self.splash)
+            let events = engine.resolveRound(player: .move(Self.splash), opponent: .move(Self.splash))
             #expect(events.contains { if case .fastAsleep(.player) = $0 { true } else { false } })
         }
-        let wakeRound = engine.resolveRound(playerMove: Self.splash, opponentMove: Self.splash)
+        let wakeRound = engine.resolveRound(player: .move(Self.splash), opponent: .move(Self.splash))
         #expect(wakeRound.contains { if case .wokeUp(.player) = $0 { true } else { false } })
     }
 
@@ -105,7 +107,7 @@ struct BattleRulesTests {
             player: Self.combatant("Player", speed: 100),
             opponent: Self.combatant("Ghost", types: ["ghost"], speed: 50)
         )
-        _ = engine.resolveRound(playerMove: bodySlam, opponentMove: Self.splash)
+        _ = engine.resolveRound(player: .move(bodySlam), opponent: .move(Self.splash))
         #expect(engine.state.opponent.status == .none)
     }
 
@@ -116,7 +118,7 @@ struct BattleRulesTests {
             opponent: Self.combatant("Ground", types: ["ground"], speed: 50)
         )
         let thunderWave = Self.statusMove("thunder-wave", type: "electric", ailment: "paralysis")
-        let events = engine.resolveRound(playerMove: thunderWave, opponentMove: Self.splash)
+        let events = engine.resolveRound(player: .move(thunderWave), opponent: .move(Self.splash))
         #expect(engine.state.opponent.status == .none)
         #expect(events.contains { if case .damaged(.opponent, 0, 0, _) = $0 { true } else { false } })
     }
@@ -136,7 +138,7 @@ struct BattleRulesTests {
             opponent: Self.combatant("Target", types: [targetType], speed: 50)
         )
         let statusMove = Self.statusMove(move, type: moveType, ailment: ailment)
-        _ = engine.resolveRound(playerMove: statusMove, opponentMove: Self.splash)
+        _ = engine.resolveRound(player: .move(statusMove), opponent: .move(Self.splash))
         #expect(engine.state.opponent.status == .none)
     }
 
@@ -154,7 +156,7 @@ struct BattleRulesTests {
             opponent: Self.combatant("Target", types: [targetType], speed: 50)
         )
         let statusMove = Self.statusMove(move, type: moveType, ailment: ailment)
-        _ = engine.resolveRound(playerMove: statusMove, opponentMove: Self.splash)
+        _ = engine.resolveRound(player: .move(statusMove), opponent: .move(Self.splash))
         #expect(engine.state.opponent.status == expected)
     }
 

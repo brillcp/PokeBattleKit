@@ -1,4 +1,5 @@
 import Foundation
+import PokeBattleCore
 
 /// AI for items: the bag an AI opponent carries, and when it uses an item
 /// instead of a move.

@@ -2,10 +2,8 @@ import Foundation
 
 /// Immutable Sendable snapshot of the full type damage relations chart.
 ///
-/// Normally obtained from ``PokeBattleKit/typeChart`` after
-/// ``PokeBattleKit/initialize()``, which builds it from PokeAPI's 18 battle
-/// types. Tests and previews can build one directly with
-/// ``init(attackers:)``.
+/// Build it from PokeAPI's types with ``init(pokeAPI:)``, or directly with
+/// ``init(attackers:)`` in tests and previews.
 public struct TypeChart: TypeEffectivenessProviding, Codable, Sendable {
     /// Damage relations keyed by attacking type name ("fire", "water", ...).
     public let attackers: [String: TypeMatchup]
@@ -22,15 +20,19 @@ public struct TypeChart: TypeEffectivenessProviding, Codable, Sendable {
     }
 }
 
-// MARK: - Internal
+// MARK: - PokeAPI
 
-extension TypeChart {
-    /// Builds the chart from the attacking side of each type's relations
-    /// (the `*_damage_to` lists); the `*_from` lists are the same data
-    /// viewed from the defender and aren't needed.
-    init(from responses: [APITypeResponse]) {
+public extension TypeChart {
+    /// PokeAPI types that aren't battle types and are left out of the chart.
+    static let nonBattleTypes: Set<String> = ["unknown", "shadow", "stellar"]
+
+    /// Builds the chart from PokeAPI's `/type/{name}` responses, using the
+    /// attacking side of each type's relations (the `*_damage_to` lists).
+    /// Types in ``nonBattleTypes`` are skipped, so passing every type the
+    /// API lists is fine.
+    init(pokeAPI responses: [PokeAPIType]) {
         var dict: [String: TypeMatchup] = [:]
-        for response in responses {
+        for response in responses where !Self.nonBattleTypes.contains(response.name) {
             let relations = response.damageRelations
             dict[response.name] = TypeMatchup(
                 doubleDamageTo: relations.doubleDamageTo.map(\.name),

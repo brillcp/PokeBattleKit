@@ -1,4 +1,5 @@
 import Foundation
+import PokeBattleCore
 
 /// Move-evaluation primitive used by both move-pick and loadout-pick
 /// strategies. Higher score = better for the fighter.

@@ -22,37 +22,40 @@ Used in [PokedexUI](https://github.com/brillcp/pokedexui). Written by [Viktor Gi
   - `MatchmakingStrategy` + `Candidate`: fair matchups by simulated strength (`PokemonStrength`) and type matchup, and a weighted random pick favouring tense matchups. Fairness is symmetric, so it picks an opponent for a player or a player for an opponent
 - **Strength ratings** (`PokemonStrength`): an Elo-style rating for every Pokémon from simulated battles under these rules (shipped as `strength-ratings.json`), with a BST-based estimate for anything unrated
 - **Battles between two devices**: `PeerBattle` runs the host-authoritative turn protocol (commit, resolve, replay, with stale messages ignored) over any transport, `BattleMessage` is the wire format, and `Event.mirrored` flips a round's events to the other device's side (see [Battles between two devices](#battles-between-two-devices))
-- **Battle simulator** (`BattleSimulator`): headless AI-vs-AI battles, used by the tests and the rating generator
-- **PokeAPI networking + disk cache**: fetches and caches all moves (~937) and type data on first launch, reads from disk on subsequent launches
+- **PokeAPI decoding, no networking**: `PokeAPIMove` and `PokeAPIType` decode PokeAPI's `/move` and `/type` responses, and `Move(pokeAPI:)` and `TypeChart(pokeAPI:)` turn them into the catalogue. Fetching and caching are the app's job (see [Loading the catalogue](#loading-the-catalogue))
+- **Three modules**: `PokeBattleCore` (state, engine, items, catching, type chart), `PokeBattleAI` (strategies and strength ratings) and `PokeBattleMultiplayer` (the two-device protocol); `import PokeBattleKit` brings in all three
 - **Protocol-driven**: `MoveData`, `PokemonData`, and `TypeEffectivenessProviding` let consumers use their own model types
-- **Swift 6 concurrency-safe**: value-type, `Sendable` engine and state; the shared catalogue is guarded by a `Mutex` (see [Concurrency](#concurrency))
+- **Swift 6 concurrency-safe**: value-type, `Sendable` engine and state, and no global state (see [Concurrency](#concurrency))
 
 ## Requirements
 
-- iOS 18+ / macOS 15+ (the `Synchronization` framework's `Mutex`)
+- iOS 18+ / macOS 15+
 - Swift 6.0+ (Swift 6 language mode)
 
 ## Installation
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/brillcp/PokeBattleKit", .upToNextMajor(from: "0.2.0"))
+    .package(url: "https://github.com/brillcp/PokeBattleKit", .upToNextMajor(from: "0.3.0"))
 ]
 ```
 
+Depend on the `PokeBattleKit` product for everything, or on `PokeBattleCore`, `PokeBattleAI` or `PokeBattleMultiplayer` alone.
+
 ## Usage
 
-### Initialization
+### Loading the catalogue
 
-Call once at app launch to fetch and cache moves + type data from PokeAPI:
+The kit does no networking and keeps no global state. Fetch PokeAPI's moves and types with your own client (decoding with `.convertFromSnakeCase`), build the catalogue, cache it however you like (`Move` and `TypeChart` are `Codable`) and pass the type chart to whatever needs it:
 
 ```swift
 import PokeBattleKit
 
-try await PokeBattleKit.initialize()
+let moves = try await client.fetchAll("move", as: PokeAPIMove.self).map(Move.init(pokeAPI:))
+let typeChart = TypeChart(pokeAPI: try await client.fetchAll("type", as: PokeAPIType.self))
 ```
 
-Subsequent calls are no-ops, and concurrent calls share a single in-flight load. If loading fails, the error is thrown and the next call retries. The type chart and move catalogue are then available via `PokeBattleKit.typeChart` and `PokeBattleKit.allMoves`, from any thread.
+`TypeChart(pokeAPI:)` skips the types that aren't battle types (`unknown`, `shadow`, `stellar`), so pass every type the API lists.
 
 ### Running a battle
 
@@ -60,9 +63,9 @@ Subsequent calls are no-ops, and concurrent calls share a single in-flight load.
 let player = Combatant(pokemon: playerData, moves: playerMoveSnapshots)
 let opponent = Combatant(pokemon: opponentData, moves: opponentMoveSnapshots)
 let state = BattleState(player: player, opponent: opponent)
-var engine = BattleEngine(state: state, typeChart: PokeBattleKit.typeChart)
+var engine = BattleEngine(state: state, typeChart: typeChart)
 
-let events = engine.resolveRound(playerMove: thunderbolt, opponentMove: flamethrower)
+let events = engine.resolveRound(player: .move(thunderbolt), opponent: .move(flamethrower))
 for event in events {
     // .used, .damaged, .hitCount, .flinched, .statusApplied, .fainted, .ended, etc.
 }
@@ -77,10 +80,10 @@ let state = BattleState(player: player, opponent: opponent,
                         playerBag: BattleBag(["hyper-potion": 2, "full-heal": 1]),
                         opponentBag: ItemStrategy.bag(for: .hard),
                         rules: .standard)
-var engine = BattleEngine(state: state, typeChart: PokeBattleKit.typeChart)
+var engine = BattleEngine(state: state, typeChart: typeChart)
 
 let aiAction: BattleAction<Move> = ItemStrategy.pick(
-    for: .opponent, in: engine.state, typeChart: PokeBattleKit.typeChart, difficulty: .hard
+    for: .opponent, in: engine.state, typeChart: typeChart, difficulty: .hard
 ).map { .item($0) } ?? .move(flamethrower)
 let events = engine.resolveRound(player: .item(BattleItem.named("hyper-potion")!), opponent: aiAction)
 // .usedItem, then .healed / .statusCured / .statChanged; .failed if the item can't be used
@@ -110,7 +113,7 @@ func perform(_ steps: [PeerBattle.Step]) async {
     }
 }
 
-await perform(battle.commit(myMove))
+await perform(battle.commit(.move(myMove)))
 // When a message arrives:
 if case .turn(let turn) = message { await perform(battle.receive(turn)) }
 ```
@@ -127,10 +130,10 @@ The AI layer is rule-based. Scoring is deterministic; picking depends on the `Di
 
 The level gaps (`Difficulty.opponentLevelOffset`, applied with `BattleRules.opponentLevel(for:)`) are calibrated with the balance simulation so a good player wins about 90% / 50% / 20% of battles (`Difficulty.targetPlayerWinRate`); a test keeps them there.
 
-Everything that rolls takes a `using:` random number generator: the engine (`BattleEngine.resolveRound`, `DamageCalculator.computeDamage`), the AI (`MoveStrategy.heuristicPick`, `LoadoutStrategy.adjust`, `MatchmakingStrategy.pick`) and `BattleSimulator.battle`, so a seeded simulation replays exactly. Overloads without it use the system generator.
+Everything that rolls takes a `using:` random number generator: the engine (`BattleEngine.resolveRound`, `DamageCalculator.computeDamage`), the AI (`MoveStrategy.heuristicPick`, `LoadoutStrategy.adjust`, `MatchmakingStrategy.pick`) and the test suite's `BattleSimulator`, so a seeded simulation replays exactly. Overloads without it use the system generator.
 
 ```swift
-let chart = PokeBattleKit.typeChart
+let chart = typeChart
 
 // Score a move in battle context
 let score = MoveScoring.inBattleScore(
@@ -157,14 +160,6 @@ let opponent = MatchmakingStrategy.pick(
     for: playerCandidate, from: candidates, typeChart: chart, excluding: recentIDs
 )
 let chance = MatchmakingStrategy.predictedWinChance(of: playerCandidate, against: opponent!)
-
-// Run a whole AI-vs-AI battle headlessly
-var rng = SystemRandomNumberGenerator()
-let result = BattleSimulator.battle(
-    player: .init(pokemon: bulbasaur, movepool: bulbasaurMoves),
-    opponent: .init(pokemon: charmander, movepool: charmanderMoves, difficulty: .hard),
-    typeChart: chart, using: &rng
-)
 ```
 
 ### Tuning weights
@@ -181,7 +176,7 @@ The remaining weights are public in `MoveScoring.Weights`:
 | `horizon` | 2 | How many future actions boosts, statuses and heals are valued over |
 | `repeatPenalty` | 3 | Mild penalty per turn of repeating a move, to vary near-equal picks |
 
-See [`MoveScoring.swift`](Sources/PokeBattleKit/AI/MoveScoring.swift) for the full list.
+See [`MoveScoring.swift`](Sources/PokeBattleAI/MoveScoring.swift) for the full list.
 
 ## Concurrency
 
@@ -190,9 +185,7 @@ PokeBattleKit builds in the **Swift 6 language mode**, so data-race safety is ch
 | Type | Model | Why |
 | --- | --- | --- |
 | `BattleEngine`, `BattleState`, `Combatant`, `Event`, `Move`, `TypeChart` | `Sendable` value types | Copy freely between actors; mutate a local `var engine` |
-| `PokeBattleKit` catalogue (moves + type chart) | `Mutex`-guarded static state (Synchronization) | Written once by `initialize()`, read from any thread without `nonisolated(unsafe)` |
-| `PokeAPIClient` (internal) | Stateless `Sendable` struct | ~950 move requests download and decode in parallel task-group children |
-| `DiskCache` (internal) | `Sendable` struct | Atomic JSON writes in the Caches directory |
+| `PokeAPIMove`, `PokeAPIType` | `Sendable` decodable structs | Decode on any task, so a client can fetch moves in parallel |
 
 The AI strategies (`MoveScoring`, `MoveStrategy`, `LoadoutStrategy`, `MatchmakingStrategy`) are pure static functions over `Sendable` inputs, so they can run on any actor, including off the main thread for heavy pool scoring.
 
@@ -227,25 +220,26 @@ CALIBRATE=1 swift test -c release -Xswiftc -enable-testing --filter calibrateDif
 
 The Swift Testing suite follows the `modernize-tests` guidance from the **agent skills Apple ships for Xcode's coding assistant** (export them with `xcrun agent skills export --output-dir <path>`): descriptive test names, parameterized tests, and `#require` for preconditions.
 
-Separately, a Swift 6 concurrency pass replaced the `nonisolated(unsafe)` globals with a `Mutex` and moved the network client off a serializing actor, so responses decode in parallel.
+Separately, a Swift 6 concurrency pass removed the `nonisolated(unsafe)` globals; since 0.3.0 the kit has no networking or global state at all.
 
 ## Architecture
 
 ```
-PokeBattleKit/
-  PokeBattleKit.swift     Entry point, initialize(), move lookup (Mutex-guarded catalogue)
-  AI/                     Difficulty, MoveScoring, MoveStrategy, LoadoutStrategy, MatchmakingStrategy, PokemonStrength
-  Simulation/             BattleSimulator
-  Resources/              strength-ratings.json
-  Engine/                 BattleEngine, DamageCalculator, StatStage
-  Models/                 Move (Codable model from PokeAPI)
-  MoveClassification/     DamageClass, recharge/self-debuff/charging/unsupported move sets
-  Multiplayer/            PeerBattle (two-device turn protocol), BattleMessage, TurnMessage, ChallengePayload
-  Networking/             PokeAPIClient + PokeAPI response models (internal)
-  Cache/                  DiskCache (internal, JSON file persistence)
-  Protocols/              MoveData, PokemonData, TypeEffectivenessProviding
-  State/                  Combatant, BattleState, Event, Phase, Side, Status, MoveSnapshot
-  TypeChart/              TypeChart, TypeMatchup
+Sources/
+  PokeBattleCore/           No I/O, no global state
+    State/                  BattleState, BattleRules, Combatant, Event, BattleAction, WildEncounter, Phase, Side, Status, MoveSnapshot
+    Engine/                 BattleEngine (+Moves, +Items, +Catching, +Residual), DamageCalculator, CatchCalculator, MovePower, StatStage
+    Items/                  BattleItem, BattleBag
+    Models/                 Move, PokemonForms
+    MoveClassification/     DamageClass, recharge/self-debuff/charging/unsupported move sets, SpeciesMoveRules
+    PokeAPI/                PokeAPIMove, PokeAPIType (decoding only)
+    Protocols/              MoveData, PokemonData, TypeEffectivenessProviding
+    TypeChart/              TypeChart, TypeMatchup
+  PokeBattleAI/             Difficulty, MoveScoring, MoveStrategy, ItemStrategy, LoadoutStrategy, MatchmakingStrategy, PokemonStrength, strength-ratings.json
+  PokeBattleMultiplayer/    PeerBattle (two-device turn protocol), BattleMessage, TurnMessage, ChallengePayload
+  PokeBattleKit/            Umbrella module re-exporting the three
+Tests/PokeBattleKitTests/
+  Support/                  BattleSimulator (headless AI-vs-AI battles for the simulations and rating generator)
 ```
 
 ## License

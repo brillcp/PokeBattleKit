@@ -68,7 +68,7 @@ public enum Status: String, Sendable, Codable {
 extension Status {
     /// Maps a PokeAPI ailment name. Ailments the engine doesn't model
     /// (confusion, trap, ...) become ``none`` and are ignored.
-    init(ailment: String) {
+    package init(ailment: String) {
         switch ailment {
         case "paralysis": self = .paralysis
         case "burn": self = .burn

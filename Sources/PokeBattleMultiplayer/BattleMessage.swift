@@ -1,4 +1,5 @@
 import Foundation
+import PokeBattleCore
 
 /// A fighter, the names of its chosen moves and its bag, sent by each side
 /// before a battle between two devices. Only move names cross the wire;

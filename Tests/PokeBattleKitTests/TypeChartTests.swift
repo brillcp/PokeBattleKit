@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down type effectiveness lookups: single and dual defender types,
 /// immunities, unknown attackers, and best-STAB selection.

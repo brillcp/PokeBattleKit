@@ -1,3 +1,6 @@
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+
 /// Runs complete AI-vs-AI battles with the package's own AI, headlessly.
 ///
 /// Used to measure the engine and the AI across many matchups: the package

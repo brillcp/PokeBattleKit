@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down in-battle move scoring heuristics: low-HP preferences and
 /// escalating penalties for repeating the same move.

@@ -1,3 +1,5 @@
+import PokeBattleCore
+
 /// Sendable DTO carrying the fields the AI needs to evaluate a potential
 /// battle candidate. Pure data; heuristics live in ``MatchmakingStrategy``.
 public struct Candidate: Sendable {

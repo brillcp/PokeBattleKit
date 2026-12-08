@@ -1,5 +1,7 @@
 import Foundation
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// A Pokémon from the offline PokeAPI snapshot.
 struct SnapshotPokemon: PokemonData, Decodable, Sendable {
@@ -23,19 +25,19 @@ struct SnapshotPokemon: PokemonData, Decodable, Sendable {
 /// move and every Pokémon. Refresh it with
 /// `python3 Scripts/fetch_pokeapi_snapshot.py`.
 ///
-/// Moves are decoded through the package's own `APIMoveResponse` and
-/// `Move(from:)`, exactly like `PokeBattleKit.initialize()`, so tests see the
+/// Moves are decoded through the package's own `PokeAPIMove` and
+/// `Move(pokeAPI:)`, exactly like an app building its catalogue, so tests see the
 /// data the app sees.
 enum PokeAPISnapshot {
     private struct File: Decodable {
-        let moves: [APIMoveResponse]
+        let moves: [PokeAPIMove]
         let pokemon: [SnapshotPokemon]
     }
 
-    static let raw: [APIMoveResponse] = file.moves
+    static let raw: [PokeAPIMove] = file.moves
     static let pokemon: [SnapshotPokemon] = file.pokemon
     static let moves: [String: Move] = Dictionary(
-        uniqueKeysWithValues: file.moves.map { (Move(from: $0).name, Move(from: $0)) }
+        uniqueKeysWithValues: file.moves.map { (Move(pokeAPI: $0).name, Move(pokeAPI: $0)) }
     )
     /// Moves at least one Pokémon can learn; the rest never reach a battle.
     static let learnableMoveNames: Set<String> = Set(file.pokemon.flatMap(\.moves))

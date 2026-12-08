@@ -1,4 +1,5 @@
 import Foundation
+import PokeBattleCore
 
 /// How strong each Pokémon actually is in battle under this package's
 /// rules, as an Elo-style rating (1500 is average; 400 points apart means
@@ -8,7 +9,7 @@ import Foundation
 /// so a Pokémon with big stats and no good attacks looks stronger than it
 /// is. These ratings come from simulated battles instead: every Pokémon
 /// fights many randomly drawn opponents at equal level with the package's
-/// own AI (``BattleSimulator``), and the results are fitted to ratings
+/// own AI (the test suite's `BattleSimulator`), and the results are fitted to ratings
 /// (a Bradley-Terry model). They ship as `strength-ratings.json`, and are
 /// regenerated after rule or AI changes:
 /// `GENERATE_RATINGS=1 swift test -c release -Xswiftc -enable-testing --filter generateStrengthRatings`.

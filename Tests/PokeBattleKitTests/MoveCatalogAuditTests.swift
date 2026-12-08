@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Audits every move in the PokeAPI snapshot against the engine, so a move
 /// the engine misreads or a mechanic nobody decided about fails here instead

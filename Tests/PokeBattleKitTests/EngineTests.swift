@@ -1,5 +1,7 @@
 import Testing
-@testable import PokeBattleKit
+@testable import PokeBattleCore
+@testable import PokeBattleAI
+@testable import PokeBattleMultiplayer
 
 /// Pins down round resolution in `BattleEngine`: turn order, damage, healing,
 /// fainting, recharge, status ticks, and phase transitions.
@@ -70,7 +72,7 @@ struct EngineTests {
         let p = Combatant(pokemon: Self.pokemon(name: "Player", speed: 100), moves: [])
         let o = Combatant(pokemon: Self.pokemon(name: "Opponent", speed: 50), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
-        let events = engine.resolveRound(playerMove: Self.move(), opponentMove: Self.move())
+        let events = engine.resolveRound(player: .move(Self.move()), opponent: .move(Self.move()))
         let usedNames = events.compactMap { event -> String? in
             if case .used(_, let name) = event { return name }
             return nil
@@ -83,7 +85,7 @@ struct EngineTests {
         let p = Combatant(pokemon: Self.pokemon(name: "Fast", speed: 200), moves: [])
         let o = Combatant(pokemon: Self.pokemon(name: "Slow", speed: 10), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
-        let events = engine.resolveRound(playerMove: Self.move(), opponentMove: Self.move())
+        let events = engine.resolveRound(player: .move(Self.move()), opponent: .move(Self.move()))
         let first = try #require(events.first)
         #expect(Self.actingSide(of: first) == .player, "Faster Pokemon should go first")
     }
@@ -94,7 +96,7 @@ struct EngineTests {
         let o = Combatant(pokemon: Self.pokemon(name: "Fast", speed: 200), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
         let quickAttack = Self.move(name: "quick-attack", priority: 1)
-        let events = engine.resolveRound(playerMove: quickAttack, opponentMove: Self.move())
+        let events = engine.resolveRound(player: .move(quickAttack), opponent: .move(Self.move()))
         let first = try #require(events.first)
         #expect(Self.actingSide(of: first) == .player, "Priority move should go first regardless of speed")
     }
@@ -105,7 +107,7 @@ struct EngineTests {
         let o = Combatant(pokemon: Self.pokemon(name: "Defender", speed: 10), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
         let startHP = engine.state.opponent.currentHP
-        _ = engine.resolveRound(playerMove: Self.move(power: 80), opponentMove: Self.move(power: 0))
+        _ = engine.resolveRound(player: .move(Self.move(power: 80)), opponent: .move(Self.move(power: 0)))
         #expect(engine.state.opponent.currentHP < startHP)
     }
 
@@ -114,7 +116,7 @@ struct EngineTests {
         let p = Combatant(pokemon: Self.pokemon(name: "Attacker", attack: 999, speed: 200), moves: [])
         let o = Combatant(pokemon: Self.pokemon(name: "Victim", hp: 1, speed: 10), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
-        let events = engine.resolveRound(playerMove: Self.move(power: 200), opponentMove: Self.move())
+        let events = engine.resolveRound(player: .move(Self.move(power: 200)), opponent: .move(Self.move()))
         let ended = events.contains { if case .ended = $0 { return true }; return false }
         let fainted = events.contains { if case .fainted(.opponent) = $0 { return true }; return false }
         #expect(ended)
@@ -129,7 +131,7 @@ struct EngineTests {
         let o = Combatant(pokemon: Self.pokemon(name: "Opponent", speed: 10), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
         let healMove = Self.move(name: "synthesis", power: nil, damageClass: "status", healing: 50)
-        _ = engine.resolveRound(playerMove: healMove, opponentMove: Self.move(power: 0))
+        _ = engine.resolveRound(player: .move(healMove), opponent: .move(Self.move(power: 0)))
         #expect(engine.state.player.currentHP > halfHP)
     }
 
@@ -139,9 +141,9 @@ struct EngineTests {
         let o = Combatant(pokemon: Self.pokemon(name: "Foe", speed: 10), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
         let hyperBeam = Self.move(name: "hyper-beam", power: 150, isRechargeMove: true)
-        _ = engine.resolveRound(playerMove: hyperBeam, opponentMove: Self.move(power: 0))
+        _ = engine.resolveRound(player: .move(hyperBeam), opponent: .move(Self.move(power: 0)))
         try #require(engine.state.player.mustRecharge)
-        let events2 = engine.resolveRound(playerMove: Self.move(), opponentMove: Self.move(power: 0))
+        let events2 = engine.resolveRound(player: .move(Self.move()), opponent: .move(Self.move(power: 0)))
         let recharging = events2.contains { if case .recharging(.player) = $0 { return true }; return false }
         #expect(recharging)
     }
@@ -153,7 +155,7 @@ struct EngineTests {
         let o = Combatant(pokemon: Self.pokemon(name: "Foe", speed: 10), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
         let startHP = engine.state.player.currentHP
-        _ = engine.resolveRound(playerMove: Self.move(power: 0), opponentMove: Self.move(power: 0))
+        _ = engine.resolveRound(player: .move(Self.move(power: 0)), opponent: .move(Self.move(power: 0)))
         #expect(engine.state.player.currentHP < startHP)
     }
 
@@ -162,7 +164,7 @@ struct EngineTests {
         let p = Combatant(pokemon: Self.pokemon(speed: 100), moves: [])
         let o = Combatant(pokemon: Self.pokemon(speed: 50), moves: [])
         var engine = BattleEngine(state: BattleState(player: p, opponent: o), typeChart: Self.chart)
-        _ = engine.resolveRound(playerMove: Self.move(power: 10), opponentMove: Self.move(power: 10))
+        _ = engine.resolveRound(player: .move(Self.move(power: 10)), opponent: .move(Self.move(power: 10)))
         let isSelectingMove = if case .selectingMove = engine.state.phase { true } else { false }
         #expect(isSelectingMove, "Phase should reset to selectingMove after non-fatal round")
     }
@@ -200,7 +202,7 @@ extension EngineTests {
         var events: [String] = []
         for _ in 0..<20 {
             events += engine.resolveRound(
-                playerMove: result.playerLoadout[0], opponentMove: result.opponentLoadout[0], using: &generator
+                player: .move(result.playerLoadout[0]), opponent: .move(result.opponentLoadout[0]), using: &generator
             ).map { String(describing: $0) }
         }
         return Replay(

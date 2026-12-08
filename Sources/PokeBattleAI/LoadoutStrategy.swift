@@ -1,3 +1,5 @@
+import PokeBattleCore
+
 /// Heuristic AI for pre-battle loadout construction. Flow:
 /// 1. `shortlist` ranks a movepool best first, for a host app that wants
 ///    to offer the choice to something else (a player, or a model).
