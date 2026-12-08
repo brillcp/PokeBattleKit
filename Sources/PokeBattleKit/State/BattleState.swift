@@ -13,9 +13,10 @@ public struct BattleState: Sendable {
     /// out when it's used.
     public var playerBag: BattleBag
     public var opponentBag: BattleBag
-    /// How many items each side may use this battle; `nil` for no limit.
-    /// Usually ``BattleRules/itemsPerBattle``.
-    public var itemUseLimit: Int?
+    /// The rules the battle is played by. The combatants were built with
+    /// them too (level, HP); the state applies the rest, like
+    /// ``BattleRules/itemsPerBattle``.
+    public var rules: BattleRules
     /// Items each side has used so far. Poké Balls don't count.
     public var playerItemsUsed = 0
     public var opponentItemsUsed = 0
@@ -30,14 +31,14 @@ public struct BattleState: Sendable {
         opponent: Combatant,
         playerBag: BattleBag = .empty,
         opponentBag: BattleBag = .empty,
-        itemUseLimit: Int? = nil,
+        rules: BattleRules = .standard,
         wild: WildEncounter? = nil
     ) {
         self.player = player
         self.opponent = opponent
         self.playerBag = playerBag
         self.opponentBag = opponentBag
-        self.itemUseLimit = itemUseLimit
+        self.rules = rules
         self.wild = wild
     }
 
@@ -45,6 +46,10 @@ public struct BattleState: Sendable {
     public func bag(for side: Side) -> BattleBag {
         side == .player ? playerBag : opponentBag
     }
+
+    /// How many items each side may use this battle; `nil` for no limit.
+    /// ``BattleRules/itemsPerBattle``.
+    public var itemUseLimit: Int? { rules.itemsPerBattle }
 
     /// Items `side` has used so far.
     public func itemsUsed(by side: Side) -> Int {

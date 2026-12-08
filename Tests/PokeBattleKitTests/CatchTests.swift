@@ -30,13 +30,13 @@ struct CatchTests {
     static func engine(
         opponent: Combatant = CatchTests.wild(),
         bag: [String: Int],
-        itemUseLimit: Int? = nil,
+        itemsPerBattle: Int? = 3,
         wild encounter: WildEncounter? = WildEncounter()
     ) -> BattleEngine {
         BattleEngine(
             state: BattleState(
                 player: ItemTests.fighter(), opponent: opponent,
-                playerBag: BattleBag(bag), itemUseLimit: itemUseLimit, wild: encounter
+                playerBag: BattleBag(bag), rules: BattleRules(itemsPerBattle: itemsPerBattle), wild: encounter
             ),
             typeChart: EngineTests.chart
         )
@@ -131,7 +131,7 @@ struct CatchTests {
 
     @Test("Balls don't count toward the item limit")
     func ballsSkipLimit() throws {
-        var engine = Self.engine(bag: ["master-ball": 1], itemUseLimit: 0)
+        var engine = Self.engine(bag: ["master-ball": 1], itemsPerBattle: 0)
         #expect(engine.state.canUse(BattleItem.named("master-ball")!, by: .player))
         let events = ItemTests.resolve(&engine, player: Self.ball("master-ball"))
         #expect(try ItemTests.types(events).contains("caught"))

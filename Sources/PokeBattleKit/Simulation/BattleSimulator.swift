@@ -88,7 +88,7 @@ public enum BattleSimulator {
                 opponent: Combatant(pokemon: opponent.pokemon, moves: opponentMoves, rules: rules, level: opponent.level),
                 playerBag: player.bag,
                 opponentBag: opponent.bag,
-                itemUseLimit: rules.itemsPerBattle
+                rules: rules
             ),
             typeChart: typeChart
         )

@@ -25,7 +25,7 @@ public struct BattleRules: Sendable, Codable, Hashable {
     /// Reference hits to KO; `nil` means real-game HP (no extra bulk).
     public var referenceHitsToKO: Double?
     /// How many items each side may use in one battle, however many it
-    /// carries; `nil` for no limit. Pass it to ``BattleState``.
+    /// carries; `nil` for no limit. ``BattleState`` applies it.
     public var itemsPerBattle: Int?
 
     public init(level: Int = 50, referenceHitsToKO: Double? = 12, itemsPerBattle: Int? = 3) {

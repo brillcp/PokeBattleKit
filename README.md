@@ -70,13 +70,13 @@ for event in events {
 
 ### Items
 
-Each side can bring a bag of items (`BattleBag`, any number of each) and use one instead of a move, up to `BattleRules.itemsPerBattle` (3 by default; pass it to `BattleState` as `itemUseLimit`) per battle. `BattleItem.all` lists the supported items, by PokeAPI name: potions and other healing items, status cures and X items. Using an item takes the turn and happens before any move. Fixed heals scale with the battle's HP bar.
+Each side can bring a bag of items (`BattleBag`, any number of each) and use one instead of a move, up to `BattleRules.itemsPerBattle` (3 by default; `BattleState` takes the rules) per battle. `BattleItem.all` lists the supported items, by PokeAPI name: potions and other healing items, status cures and X items. Using an item takes the turn and happens before any move. Fixed heals scale with the battle's HP bar.
 
 ```swift
 let state = BattleState(player: player, opponent: opponent,
                         playerBag: BattleBag(["hyper-potion": 2, "full-heal": 1]),
                         opponentBag: ItemStrategy.bag(for: .hard),
-                        itemUseLimit: BattleRules.standard.itemsPerBattle)
+                        rules: .standard)
 var engine = BattleEngine(state: state, typeChart: PokeBattleKit.typeChart)
 
 let aiAction: BattleAction<Move> = ItemStrategy.pick(

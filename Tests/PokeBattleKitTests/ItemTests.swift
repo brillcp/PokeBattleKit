@@ -50,12 +50,15 @@ struct ItemTests {
         _ ai: Combatant,
         against opponent: Combatant = ItemTests.fighter(),
         bag: [String: Int],
-        itemUseLimit: Int? = nil,
+        itemsPerBattle: Int? = 3,
         wild: WildEncounter? = nil
     ) -> BattleItem? {
         ItemStrategy.pick(
             for: .player,
-            in: BattleState(player: ai, opponent: opponent, playerBag: BattleBag(bag), itemUseLimit: itemUseLimit, wild: wild),
+            in: BattleState(
+                player: ai, opponent: opponent, playerBag: BattleBag(bag),
+                rules: BattleRules(itemsPerBattle: itemsPerBattle), wild: wild
+            ),
             typeChart: EngineTests.chart,
             difficulty: .hard
         )
@@ -241,7 +244,7 @@ struct ItemTests {
         var engine = BattleEngine(
             state: BattleState(
                 player: player, opponent: Self.fighter(),
-                playerBag: BattleBag(["potion": 5]), itemUseLimit: 2
+                playerBag: BattleBag(["potion": 5]), rules: BattleRules(itemsPerBattle: 2)
             ),
             typeChart: EngineTests.chart
         )
@@ -260,7 +263,7 @@ struct ItemTests {
     func aiRespectsLimit() {
         var ai = Self.fighter()
         ai.currentHP = ai.maxHP / 5
-        #expect(Self.aiPick(ai, bag: ["hyper-potion": 1], itemUseLimit: 0) == nil)
+        #expect(Self.aiPick(ai, bag: ["hyper-potion": 1], itemsPerBattle: 0) == nil)
     }
 
     @Test("The AI heals at low HP")
