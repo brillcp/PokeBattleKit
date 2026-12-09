@@ -21,6 +21,7 @@ Used in [PokedexUI](https://github.com/brillcp/pokedexui). Written by [Viktor Gi
   - `LoadoutStrategy`: role-based 4-move loadouts (two attack types, then status/boost/heal or coverage), shortlisting, filling, and an easy-mode handicap
   - `MatchmakingStrategy` + `Candidate`: fair matchups by simulated strength (`PokemonStrength`) and type matchup, and a weighted random pick favouring tense matchups. Fairness is symmetric, so it picks an opponent for a player or a player for an opponent
 - **Strength ratings** (`PokemonStrength`): an Elo-style rating for every Pokémon from simulated battles under these rules (shipped as `strength-ratings.json`), with a BST-based estimate for anything unrated
+- **Progression**: the main games' six growth rates (`GrowthRate`), the Gen V experience formula with a tunable multiplier (`Experience`), level-ups that report the levels gained (`LevelProgress`), level-up learnsets merged across games (`Learnset`), evolution by level (`LevelEvolution`), and wild levels from a species alone (`WildLevel`) (see [Progression](#progression))
 - **Battles between two devices**: `PeerBattle` runs the host-authoritative turn protocol (commit, resolve, replay, with stale messages ignored) over any transport, `BattleMessage` is the wire format, and `Event.mirrored` flips a round's events to the other device's side (see [Battles between two devices](#battles-between-two-devices))
 - **PokeAPI decoding, no networking**: `PokeAPIMove` and `PokeAPIType` decode PokeAPI's `/move` and `/type` responses, and `Move(pokeAPI:)` and `TypeChart(pokeAPI:)` turn them into the catalogue. Fetching and caching are the app's job (see [Loading the catalogue](#loading-the-catalogue))
 - **Three modules**: `PokeBattleCore` (state, engine, items, catching, type chart), `PokeBattleAI` (strategies and strength ratings) and `PokeBattleMultiplayer` (the two-device protocol); `import PokeBattleKit` brings in all three
@@ -96,6 +97,30 @@ Each item is a list of `BattleItem.Effect`s (heal, cure, boost, catch) with a `t
 ### Catching
 
 In a battle against a wild Pokémon (`BattleState(..., wild: WildEncounter(isNight:caughtBefore:))`), the player can throw Poké Balls from the bag. The catch follows the Gen V+ formula (`CatchCalculator`): the species' `captureRate` (from `PokemonData`), the target's HP and status, and the ball's bonus (Great 1.5×, Ultra 2×, Quick, Timer, Net, Nest, Dusk, Repeat, Master). A throw emits `.usedItem`, `.ballShook(count:)`, then `.caught` and `.ended` (a win) or `.brokeFree`. Balls don't count toward the item limit.
+
+### Progression
+
+Raising a Pokémon outside battle: levels, experience, moves and evolution. The battle itself takes a level through `Combatant(pokemon:moves:rules:level:)`.
+
+```swift
+// Experience for beating (or catching) a level 5 Pidgey with a level 5 Charmander, at 3x pace
+let points = Experience.gained(baseExperience: 50, level: 5, winnerLevel: 5, multiplier: 3)
+
+var progress = LevelProgress(level: 5, rate: .mediumSlow)
+if let levelUp = progress.gain(points) {
+    // Moves picked up on the way, from every game's level-up list merged
+    let learned = learnset.moves(learnedAfter: levelUp.from, upTo: levelUp.to)
+    // Bulbasaur becomes Ivysaur at 16
+    let evolution = LevelEvolution.reached(at: levelUp.to, among: [LevelEvolution(species: "ivysaur", minLevel: 16)])
+}
+
+// A wild Ivysaur is met at 16-24, a Mewtwo at 50-70, whatever the player's level
+let range = WildLevel.range(stage: .evolvesAt(level: 16), baseStatTotal: 405, isLegendary: false)
+```
+
+- `GrowthRate` decodes PokeAPI's `growth_rate` names and gives the exact total experience per level of each curve.
+- `Learnset` keeps each level-up move once, at the lowest level any game lists; moves PokeAPI marks as learned on evolving (level 0) count as level 1. TM, tutor and breeding moves aren't part of it.
+- `WildLevel` places first stages at 2-8, evolved species from their evolution level, legendaries at 50-70, and the rest by base stat total.
 
 ### Battles between two devices
 
@@ -227,6 +252,7 @@ The Swift Testing suite follows the `modernize-tests` guidance from the **agent 
 ```
 Sources/
   PokeBattleCore/           No I/O, no global state
+    Progression/            GrowthRate, Experience, LevelProgress, Learnset, LevelEvolution, WildLevel
     State/                  BattleState, BattleRules, Combatant, Event, BattleAction, WildEncounter, Phase, Side, Status, MoveSnapshot
     Engine/                 BattleEngine (+Moves, +Items, +Catching, +Residual), DamageCalculator, CatchCalculator, MovePower, StatStage
     Items/                  BattleItem, BattleBag

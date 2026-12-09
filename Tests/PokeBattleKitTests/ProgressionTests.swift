@@ -1,0 +1,199 @@
+import Foundation
+import Testing
+@testable import PokeBattleCore
+
+@Suite("Growth rates")
+struct GrowthRateTests {
+    @Test("Total experience matches PokeAPI's tables", arguments: [
+        (GrowthRate.mediumSlow, [1: 0, 2: 9, 5: 135, 16: 2535, 32: 27021, 100: 1_059_860]),
+        (.erratic, [2: 15, 15: 5737, 49: 120_001, 50: 125_000, 67: 249_633, 68: 257_834, 80: 378_880, 97: 571_333, 98: 583_539, 100: 600_000]),
+        (.fluctuating, [2: 4, 14: 1591, 15: 1957, 35: 42017, 36: 46656, 50: 142_500, 99: 1_571_884, 100: 1_640_000]),
+        (.fast, [100: 800_000]),
+        (.medium, [100: 1_000_000]),
+        (.slow, [100: 1_250_000]),
+    ])
+    func totals(_ rate: GrowthRate, expected: [Int: Int]) {
+        for (level, total) in expected {
+            #expect(rate.experience(forLevel: level) == total, "\(rate) level \(level)")
+        }
+    }
+
+    @Test("Every curve starts at 0 and only rises", arguments: GrowthRate.allCases)
+    func rises(_ rate: GrowthRate) {
+        #expect(rate.experience(forLevel: 1) == 0)
+        for level in 2...GrowthRate.maxLevel {
+            #expect(rate.experience(forLevel: level) > rate.experience(forLevel: level - 1), "\(rate) level \(level)")
+        }
+    }
+
+    @Test("The level for a total is the level that total starts", arguments: GrowthRate.allCases)
+    func levelForExperience(_ rate: GrowthRate) {
+        for level in 1...GrowthRate.maxLevel {
+            let start = rate.experience(forLevel: level)
+            #expect(rate.level(forExperience: start) == level)
+            if level > 1 {
+                #expect(rate.level(forExperience: start - 1) == level - 1)
+            }
+        }
+        #expect(rate.level(forExperience: .max) == GrowthRate.maxLevel)
+    }
+
+    @Test("Decodes PokeAPI's names")
+    func names() throws {
+        let decoded = try JSONDecoder().decode([GrowthRate].self, from: Data(#"["medium-slow","slow-then-very-fast","fast-then-very-slow","medium"]"#.utf8))
+        #expect(decoded == [.mediumSlow, .erratic, .fluctuating, .medium])
+    }
+}
+
+@Suite("Experience")
+struct ExperienceTests {
+    @Test("Beating an equal level gives the base share plus one")
+    func equalLevel() {
+        // A level 5 Pidgey (base experience 50) beaten at level 5.
+        #expect(Experience.gained(baseExperience: 50, level: 5, winnerLevel: 5) == 51)
+    }
+
+    @Test("The multiplier scales the whole award")
+    func multiplier() {
+        #expect(Experience.gained(baseExperience: 50, level: 5, winnerLevel: 5, multiplier: 3) == 153)
+    }
+
+    @Test("Higher levels give more, far lower ones almost nothing")
+    func levelGap() {
+        let even = Experience.gained(baseExperience: 50, level: 20, winnerLevel: 20)
+        let up = Experience.gained(baseExperience: 50, level: 20, winnerLevel: 10)
+        let down = Experience.gained(baseExperience: 50, level: 3, winnerLevel: 60)
+        #expect(up > even)
+        #expect(down <= 3)
+    }
+}
+
+@Suite("Level progress")
+struct LevelProgressTests {
+    @Test("Starts at the experience its level takes")
+    func start() {
+        let progress = LevelProgress(level: 5, rate: .mediumSlow)
+        #expect(progress.experience == 135)
+        #expect(progress.progressToNextLevel == 0)
+        #expect(progress.experienceToNextLevel == GrowthRate.mediumSlow.experience(forLevel: 6) - 135)
+    }
+
+    @Test("Gaining experience reports the levels gained")
+    func levelUp() throws {
+        var progress = LevelProgress(level: 5, rate: .mediumSlow)
+        let small = progress.gain(10)
+        #expect(small == nil)
+        let big = progress.gain(2400)
+        let levelUp = try #require(big)
+        #expect(levelUp.from == 5)
+        #expect(levelUp.to == 16)
+        #expect(progress.level == 16)
+        #expect(progress.experience == 2545)
+        #expect(progress.progressToNextLevel > 0 && progress.progressToNextLevel < 1)
+    }
+
+    @Test("Stops at level 100")
+    func cap() {
+        var progress = LevelProgress(level: 99, rate: .fast)
+        progress.gain(.max / 2)
+        #expect(progress.level == 100)
+        #expect(progress.experience == GrowthRate.fast.experience(forLevel: 100))
+        #expect(progress.progressToNextLevel == 1)
+        #expect(progress.experienceToNextLevel == 0)
+        let more = progress.gain(1000)
+        #expect(more == nil)
+    }
+}
+
+@Suite("Learnsets")
+struct LearnsetTests {
+    let learnset = Learnset([
+        .init(move: "scratch", level: 1),
+        .init(move: "ember", level: 9),
+        .init(move: "ember", level: 4),
+        .init(move: "growl", level: 1),
+        .init(move: "flamethrower", level: 38),
+        .init(move: "flamethrower", level: 24),
+        .init(move: "dragon-breath", level: 12),
+    ])
+
+    @Test("Merges every game's list, each move at its lowest level")
+    func merge() {
+        #expect(learnset.entries.map(\.move) == ["growl", "scratch", "ember", "dragon-breath", "flamethrower"])
+        #expect(learnset.entries.first { $0.move == "ember" }?.level == 4)
+        #expect(learnset.entries.first { $0.move == "flamethrower" }?.level == 24)
+    }
+
+    @Test("Knows the moves learned by a level")
+    func upTo() {
+        #expect(learnset.moves(upTo: 5) == ["growl", "scratch", "ember"])
+        #expect(learnset.moves(upTo: 100).count == 5)
+    }
+
+    @Test("Lists the moves learned between two levels")
+    func between() {
+        #expect(learnset.moves(learnedAfter: 5, upTo: 24) == ["dragon-breath", "flamethrower"])
+        #expect(learnset.moves(learnedAfter: 4, upTo: 5).isEmpty)
+    }
+
+    @Test("A move learned on evolving counts as known from level 1")
+    func evolutionMoves() {
+        let ivysaur = Learnset([.init(move: "razor-leaf", level: 0)])
+        #expect(ivysaur.entries.first?.level == 1)
+        #expect(ivysaur.moves(upTo: 16) == ["razor-leaf"])
+    }
+}
+
+@Suite("Level evolutions")
+struct LevelEvolutionTests {
+    let bulbasaur = [LevelEvolution(species: "ivysaur", minLevel: 16)]
+
+    @Test("Evolves once the level reaches the evolution's level")
+    func reached() {
+        #expect(LevelEvolution.reached(at: 15, among: bulbasaur) == nil)
+        #expect(LevelEvolution.reached(at: 16, among: bulbasaur)?.species == "ivysaur")
+        #expect(LevelEvolution.reached(at: 40, among: bulbasaur)?.species == "ivysaur")
+        #expect(LevelEvolution.reached(at: 100, among: []) == nil)
+    }
+}
+
+@Suite("Wild levels")
+struct WildLevelTests {
+    @Test("Legendary and mythical Pokémon are met late, whatever their line")
+    func legendary() {
+        #expect(WildLevel.range(stage: .noLine, baseStatTotal: 680, isLegendary: true) == 50...70)
+    }
+
+    @Test("First stages are met early")
+    func firstStage() {
+        #expect(WildLevel.range(stage: .firstOfLine, baseStatTotal: 251, isLegendary: false) == 2...8)
+    }
+
+    @Test("An evolved species is met from its evolution level")
+    func evolved() {
+        #expect(WildLevel.range(stage: .evolvesAt(level: 16), baseStatTotal: 405, isLegendary: false) == 16...24)
+        #expect(WildLevel.range(stage: .evolvesAt(level: 32), baseStatTotal: 525, isLegendary: false) == 32...40)
+    }
+
+    @Test("A species outside an evolution line is placed by its base stats")
+    func byStats() {
+        // Snorlax and Ditto.
+        #expect(WildLevel.range(stage: .noLine, baseStatTotal: 540, isLegendary: false) == 25...33)
+        #expect(WildLevel.range(stage: .noLine, baseStatTotal: 288, isLegendary: false) == 2...10)
+    }
+
+    @Test("A species evolved by stone or trade comes after the stage before it")
+    func evolvedOtherwise() {
+        // Gengar (500) after Haunter at 25, and Raichu (485) after Pikachu.
+        #expect(WildLevel.range(stage: .evolvesOtherwise(previousLevel: 25), baseStatTotal: 500, isLegendary: false) == 30...38)
+        #expect(WildLevel.range(stage: .evolvesOtherwise(previousLevel: nil), baseStatTotal: 485, isLegendary: false) == 19...27)
+    }
+
+    @Test("A rolled level stays in its range")
+    func roll() {
+        var generator = SeededGenerator(state: 7)
+        for _ in 0..<100 {
+            #expect((16...24).contains(WildLevel.roll(in: 16...24, using: &generator)))
+        }
+    }
+}
