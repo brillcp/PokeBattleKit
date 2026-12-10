@@ -344,3 +344,28 @@ struct EventPlaybackTests {
         #expect(state.playerItemsUsed == 0)
     }
 }
+
+// MARK: - Prices
+
+@Suite("Item prices")
+struct ItemPriceTests {
+    @Test("Every supported item has a price, except the ones no shop sells")
+    func everyItemPriced() {
+        let unsold: Set<String> = ["master-ball", "cherish-ball"]
+        for item in BattleItem.all {
+            if unsold.contains(item.name) {
+                #expect(item.price == nil, "\(item.name)")
+            } else {
+                #expect((item.price ?? 0) > 0, "\(item.name)")
+            }
+        }
+    }
+
+    @Test("Prices are PokeAPI's")
+    func pokeAPIPrices() {
+        #expect(BattleItem.price(of: "potion") == 200)
+        #expect(BattleItem.price(of: "hyper-potion") == 1500)
+        #expect(BattleItem.price(of: "great-ball") == 600)
+        #expect(BattleItem.price(of: "bicycle") == nil, "Not a battle item")
+    }
+}
