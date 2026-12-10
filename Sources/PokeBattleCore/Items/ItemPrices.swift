@@ -35,6 +35,8 @@ private extension BattleItem {
         "energy-root": 1200,
         "max-potion": 2500,
         "full-restore": 3000,
+        "revive": 2000,
+        "max-revive": 4000,
         "antidote": 200,
         "pecha-berry": 80,
         "burn-heal": 200,

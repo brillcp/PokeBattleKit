@@ -28,6 +28,10 @@ public struct BattleItem: Sendable, Hashable, Codable {
         case boost(stat: String, stages: Int)
         /// Thrown at a wild opponent to catch it (see ``CatchCalculator``).
         case catchPokemon(CatchBonus)
+        /// Brings a fainted Pokémon back with this much HP and no status.
+        /// Only outside battle (``useOutsideBattle(on:)``): in a one-on-one
+        /// battle a fainted Pokémon has already lost.
+        case revive(Healing)
     }
 
     /// Who an item acts on.
@@ -42,6 +46,8 @@ public struct BattleItem: Sendable, Hashable, Codable {
     public enum Healing: Sendable, Hashable, Codable {
         /// A fixed amount of real-game HP, scaled to the battle's HP bar.
         case hp(Int)
+        /// Half the max HP (Revive).
+        case half
         /// All the way to full.
         case full
     }
@@ -129,13 +135,7 @@ public struct BattleItem: Sendable, Hashable, Codable {
         let missing = max(0, combatant.maxHP - combatant.currentHP)
         var total = 0
         for case .heal(let healing) in effects {
-            switch healing {
-            case .full:
-                total += missing
-            case .hp(let amount):
-                let scale = Double(combatant.maxHP) / Double(max(1, combatant.baseMaxHP))
-                total += Int((Double(amount) * scale).rounded())
-            }
+            total += healing.amount(for: combatant)
         }
         return min(missing, total)
     }
@@ -145,13 +145,36 @@ public struct BattleItem: Sendable, Hashable, Codable {
     /// Always `false` for a Poké Ball, which acts on the opponent; use
     /// ``BattleState/canUse(_:by:)`` for the full rule.
     public func hasEffect(on combatant: Combatant) -> Bool {
-        effects.contains { effect in
-            switch effect {
-            case .heal: healAmount(for: combatant) > 0
-            case .cure(let statuses): statuses.contains(combatant.status)
-            case .boost(let stat, _): combatant.stage(for: stat) < 6
-            case .catchPokemon: false
-            }
+        effects.contains { hasEffect($0, on: combatant) }
+    }
+
+    /// Whether `effect` would do anything for `combatant`. Healing and
+    /// cures need it standing; a revive needs it fainted.
+    func hasEffect(_ effect: Effect, on combatant: Combatant) -> Bool {
+        switch effect {
+        case .heal: !combatant.isFainted && healAmount(for: combatant) > 0
+        case .cure(let statuses): !combatant.isFainted && statuses.contains(combatant.status)
+        case .boost(let stat, _): combatant.stage(for: stat) < 6
+        case .catchPokemon: false
+        case .revive: combatant.isFainted
+        }
+    }
+}
+
+extension BattleItem.Healing {
+    /// The HP this restores to `combatant`, before capping at its max: a
+    /// fixed amount scaled by how much bigger the battle HP bar is
+    /// (``Combatant/maxHP`` over ``Combatant/baseMaxHP``), half, or all of
+    /// its max HP.
+    func amount(for combatant: Combatant) -> Int {
+        switch self {
+        case .full:
+            return combatant.maxHP
+        case .half:
+            return max(1, combatant.maxHP / 2)
+        case .hp(let amount):
+            let scale = Double(combatant.maxHP) / Double(max(1, combatant.baseMaxHP))
+            return Int((Double(amount) * scale).rounded())
         }
     }
 }
@@ -160,7 +183,7 @@ public struct BattleItem: Sendable, Hashable, Codable {
 
 public extension BattleItem {
     /// Every item the engine supports.
-    static let all: [BattleItem] = healingItems + statusCures + statBoostItems + balls
+    static let all: [BattleItem] = healingItems + statusCures + revivalItems + statBoostItems + balls
 
     /// The supported item with this PokeAPI name, if any.
     static func named(_ name: String) -> BattleItem? {
@@ -192,6 +215,12 @@ private extension BattleItem {
         BattleItem(name: "energy-root", effects: [.heal(.hp(120))]),
         BattleItem(name: "max-potion", effects: [.heal(.full)]),
         BattleItem(name: "full-restore", effects: [.heal(.full), .cure(anyStatus)]),
+    ]
+
+    /// Usable only outside battle (``useOutsideBattle(on:)``).
+    static let revivalItems: [BattleItem] = [
+        BattleItem(name: "revive", effects: [.revive(.half)]),
+        BattleItem(name: "max-revive", effects: [.revive(.full)]),
     ]
 
     static let statusCures: [BattleItem] = [

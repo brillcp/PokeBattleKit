@@ -369,3 +369,64 @@ struct ItemPriceTests {
         #expect(BattleItem.price(of: "bicycle") == nil, "Not a battle item")
     }
 }
+
+// MARK: - Outside battle
+
+@Suite("Items outside battle")
+struct OutsideBattleItemTests {
+    @Test("A Potion heals a hurt Pokémon, scaled like in battle, and does nothing at full HP")
+    func potion() throws {
+        let potion = ItemTests.item("potion")
+        var pokemon = ItemTests.fighter()
+        #expect(!potion.useOutsideBattle(on: &pokemon), "Already at full HP")
+
+        pokemon.currentHP = pokemon.maxHP / 2
+        let expected = pokemon.currentHP + potion.healAmount(for: pokemon)
+        #expect(potion.useOutsideBattle(on: &pokemon))
+        #expect(pokemon.currentHP == expected)
+    }
+
+    @Test("A cure clears only its own status")
+    func cure() {
+        var pokemon = ItemTests.fighter()
+        pokemon.status = .burn
+        #expect(!ItemTests.item("antidote").useOutsideBattle(on: &pokemon))
+        #expect(ItemTests.item("burn-heal").useOutsideBattle(on: &pokemon))
+        #expect(pokemon.status == .none)
+    }
+
+    @Test("Healing and cures don't work on a fainted Pokémon; a Revive brings it back at half HP, a Max Revive at full")
+    func revive() {
+        var pokemon = ItemTests.fighter()
+        pokemon.currentHP = 0
+        pokemon.status = .poison
+        #expect(!ItemTests.item("max-potion").canUseOutsideBattle(on: pokemon))
+        #expect(!ItemTests.item("full-heal").canUseOutsideBattle(on: pokemon))
+
+        var revived = pokemon
+        #expect(ItemTests.item("revive").useOutsideBattle(on: &revived))
+        #expect(revived.currentHP == revived.maxHP / 2)
+        #expect(revived.status == .none)
+
+        #expect(ItemTests.item("max-revive").useOutsideBattle(on: &pokemon))
+        #expect(pokemon.currentHP == pokemon.maxHP)
+        #expect(!ItemTests.item("revive").canUseOutsideBattle(on: pokemon), "Not fainted any more")
+    }
+
+    @Test("Stat boosts and Poké Balls only work in battle")
+    func battleOnly() {
+        let pokemon = ItemTests.fighter()
+        #expect(!ItemTests.item("x-attack").canUseOutsideBattle(on: pokemon))
+        #expect(!ItemTests.item("poke-ball").canUseOutsideBattle(on: pokemon))
+    }
+
+    @Test("A revive can't be used in battle")
+    func noReviveInBattle() {
+        let state = BattleState(
+            player: ItemTests.fighter(),
+            opponent: ItemTests.fighter(name: "Opponent"),
+            playerBag: BattleBag(["revive": 1])
+        )
+        #expect(!state.canUse(ItemTests.item("revive"), by: .player))
+    }
+}

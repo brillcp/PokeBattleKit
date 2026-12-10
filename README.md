@@ -76,7 +76,7 @@ Every event except `.ended` happens to one side, which `event.side` reports. `ev
 
 ### Items
 
-Each side can bring a bag of items (`BattleBag`, any number of each) and use one instead of a move, up to `BattleRules.itemsPerBattle` (3 by default; `BattleState` takes the rules) per battle. `BattleItem.all` lists the supported items, by PokeAPI name: potions and other healing items, status cures and X items. Using an item takes the turn and happens before any move. Fixed heals scale with the battle's HP bar.
+Each side can bring a bag of items (`BattleBag`, any number of each) and use one instead of a move, up to `BattleRules.itemsPerBattle` (3 by default; `BattleState` takes the rules) per battle. `BattleItem.all` lists the supported items, by PokeAPI name: potions and other healing items, status cures, revives (outside battle only) and X items. Using an item takes the turn and happens before any move. Fixed heals scale with the battle's HP bar.
 
 ```swift
 let state = BattleState(player: player, opponent: opponent,
@@ -91,6 +91,8 @@ let aiAction: BattleAction<Move> = ItemStrategy.pick(
 let events = engine.resolveRound(player: .item(BattleItem.named("hyper-potion")!), opponent: aiAction)
 // .usedItem, then .healed / .statusCured / .statChanged; .failed if the item can't be used
 ```
+
+Between battles, `useOutsideBattle(on:)` uses an item on a `Combatant` the way the games' bag does: healing and cures while it stands, and `revive` or `max-revive` (half or full HP, no status) once it has fainted; `canUseOutsideBattle(on:)` says whether it would do anything. Stat boosts and Poké Balls only work in battle, and a revive never does.
 
 Each item has a shop `price` in Poké Dollars (PokeAPI's own `cost` for it, or `nil` for the Master and Cherish Balls; `BattleItem.price(of:)` by name).
 

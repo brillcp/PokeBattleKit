@@ -72,6 +72,10 @@ extension BattleEngine {
             events.append(.statChanged(side, stat: stat, delta: stages))
         case .catchPokemon(let bonus):
             rollCatch(bonus, thrower: user, side: side, events: &events, round: &round, using: &generator)
+        case .revive:
+            // Never reached: a fainted user has already lost, so
+            // `canUse` turns a revive down in battle.
+            break
         }
     }
 
