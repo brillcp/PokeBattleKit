@@ -197,3 +197,77 @@ struct WildLevelTests {
         }
     }
 }
+
+@Suite("Trained Pokémon")
+struct TrainedPokemonTests {
+    let charmander = Learnset([
+        .init(move: "scratch", level: 1), .init(move: "growl", level: 1), .init(move: "ember", level: 4),
+        .init(move: "smokescreen", level: 8), .init(move: "dragon-breath", level: 12), .init(move: "slash", level: 20),
+    ])
+
+    @Test("A new one knows its moves up to its level and carries the last four")
+    func new() {
+        let young = TrainedPokemon(level: 5, rate: .mediumSlow, learnset: charmander)
+        #expect(young.experience == 135)
+        #expect(young.learnedMoves == ["growl", "scratch", "ember"])
+        #expect(young.carriedMoves == ["growl", "scratch", "ember"])
+
+        let older = TrainedPokemon(level: 15, rate: .mediumSlow, learnset: charmander)
+        #expect(older.carriedMoves == ["scratch", "ember", "smokescreen", "dragon-breath"])
+    }
+
+    @Test("A saved one comes back at the level its experience reaches")
+    func restored() {
+        let saved = TrainedPokemon(rate: .mediumSlow, experience: 300, learnedMoves: ["scratch"], carriedMoves: ["scratch"])
+        #expect(saved.level == 7, "Level 8 takes 314")
+        #expect(saved.experience == 300)
+    }
+
+    @Test("A level-up teaches the moves on the way, carried while there's room")
+    func levelUp() throws {
+        var pokemon = TrainedPokemon(level: 5, rate: .mediumSlow, learnset: charmander)
+        let gained = pokemon.gain(2535 - 135, learnset: charmander)
+        let growth = try #require(gained)
+
+        #expect(growth.levelUp == LevelProgress.LevelUp(from: 5, to: 16))
+        #expect(growth.newMoves == ["smokescreen", "dragon-breath"])
+        #expect(pokemon.carriedMoves == ["growl", "scratch", "ember", "smokescreen"], "Full at four")
+        #expect(pokemon.learnedMoves.count == 5, "Nothing forgotten")
+    }
+
+    @Test("No level-up, no growth")
+    func noLevelUp() {
+        var pokemon = TrainedPokemon(level: 5, rate: .mediumSlow, learnset: charmander)
+        let growth = pokemon.gain(10, learnset: charmander)
+        #expect(growth == nil)
+        #expect(pokemon.experience == 145)
+    }
+
+    @Test("Evolving keeps the level and teaches the new species' moves by then")
+    func evolve() {
+        var pokemon = TrainedPokemon(level: 16, rate: .mediumSlow, learnset: charmander)
+        let charmeleon = Learnset([.init(move: "scratch", level: 1), .init(move: "fire-fang", level: 1), .init(move: "flamethrower", level: 30)])
+        let learned = pokemon.evolve(learnset: charmeleon)
+
+        #expect(learned == ["fire-fang"])
+        #expect(pokemon.level == 16)
+    }
+
+    @Test("Carries only learned moves, four at most, and keeps its moves when none are learned")
+    func carry() {
+        var pokemon = TrainedPokemon(level: 15, rate: .mediumSlow, learnset: charmander)
+        pokemon.carry(["slash", "ember", "ember", "growl"])
+        #expect(pokemon.carriedMoves == ["ember", "growl"])
+        pokemon.carry(["slash"])
+        #expect(pokemon.carriedMoves == ["ember", "growl"])
+    }
+}
+
+@Suite("Prize money")
+struct PrizeMoneyTests {
+    @Test("Pays per level of the Pokémon beaten")
+    func perLevel() {
+        #expect(PrizeMoney.forWin(over: 5) == 5 * PrizeMoney.perLevel)
+        #expect(PrizeMoney.forWin(over: 50) > PrizeMoney.forWin(over: 5))
+    }
+}

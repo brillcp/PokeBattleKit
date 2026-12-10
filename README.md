@@ -21,7 +21,7 @@ Used in [PokedexUI](https://github.com/brillcp/pokedexui). Written by [Viktor Gi
   - `LoadoutStrategy`: role-based 4-move loadouts (two attack types, then status/boost/heal or coverage), shortlisting, filling, and an easy-mode handicap
   - `MatchmakingStrategy` + `Candidate`: fair matchups by simulated strength (`PokemonStrength`) and type matchup, and a weighted random pick favouring tense matchups. Fairness is symmetric, so it picks an opponent for a player or a player for an opponent
 - **Strength ratings** (`PokemonStrength`): an Elo-style rating for every Pokémon from simulated battles under these rules (shipped as `strength-ratings.json`), with a BST-based estimate for anything unrated
-- **Progression**: the main games' six growth rates (`GrowthRate`), the Gen V experience formula with a tunable multiplier (`Experience`), level-ups that report the levels gained (`LevelProgress`), level-up learnsets merged across games (`Learnset`), evolution by level (`LevelEvolution`), and wild levels from a species alone (`WildLevel`) (see [Progression](#progression))
+- **Progression**: the main games' six growth rates (`GrowthRate`), the Gen V experience formula with a tunable multiplier (`Experience`), level-ups that report the levels gained (`LevelProgress`), level-up learnsets merged across games (`Learnset`), evolution by level (`LevelEvolution`), wild levels from a species alone (`WildLevel`), a raised Pokémon's level, learned and carried moves (`TrainedPokemon`), and prize money for a win (`PrizeMoney`) (see [Progression](#progression))
 - **Battles between two devices**: `PeerBattle` runs the host-authoritative turn protocol (commit, resolve, replay, with stale messages ignored) over any transport, `BattleMessage` is the wire format, and `Event.mirrored` flips a round's events to the other device's side (see [Battles between two devices](#battles-between-two-devices))
 - **PokeAPI decoding, no networking**: `PokeAPIMove` and `PokeAPIType` decode PokeAPI's `/move` and `/type` responses, and `Move(pokeAPI:)` and `TypeChart(pokeAPI:)` turn them into the catalogue. Fetching and caching are the app's job (see [Loading the catalogue](#loading-the-catalogue))
 - **Three modules**: `PokeBattleCore` (state, engine, items, catching, type chart), `PokeBattleAI` (strategies and strength ratings) and `PokeBattleMultiplayer` (the two-device protocol); `import PokeBattleKit` brings in all three
@@ -116,11 +116,20 @@ if let levelUp = progress.gain(points) {
 
 // A wild Ivysaur is met at 16-24, a Mewtwo at 50-70, whatever the player's level
 let range = WildLevel.range(stage: .evolvesAt(level: 16), baseStatTotal: 405, isLegendary: false)
+
+// The player's own Pokémon: experience, the moves it learns on the way, and the four it carries
+var charmander = TrainedPokemon(level: 5, rate: .mediumSlow, learnset: learnset)
+let growth = charmander.gain(points, learnset: learnset)   // levels gained and new moves, or nil
+charmander.carry(["ember", "scratch"])
+
+// 100 for beating a level 5 Pokémon
+let money = PrizeMoney.forWin(over: 5)
 ```
 
 - `GrowthRate` decodes PokeAPI's `growth_rate` names and gives the exact total experience per level of each curve.
 - `Learnset` keeps each level-up move once, at the lowest level any game lists; moves PokeAPI marks as learned on evolving (level 0) count as level 1. TM, tutor and breeding moves aren't part of it.
 - `WildLevel` places first stages at 2-8, evolved species from their evolution level, legendaries at 50-70, and the rest by base stat total.
+- `TrainedPokemon` never forgets a move: a new one is carried while fewer than four are, and evolving keeps the level, experience and moves while teaching the new species' moves up to its level.
 
 ### Battles between two devices
 
@@ -252,7 +261,7 @@ The Swift Testing suite follows the `modernize-tests` guidance from the **agent 
 ```
 Sources/
   PokeBattleCore/           No I/O, no global state
-    Progression/            GrowthRate, Experience, LevelProgress, Learnset, LevelEvolution, WildLevel
+    Progression/            GrowthRate, Experience, LevelProgress, Learnset, LevelEvolution, WildLevel, TrainedPokemon, PrizeMoney
     State/                  BattleState, BattleRules, Combatant, Event, BattleAction, WildEncounter, Phase, Side, Status, MoveSnapshot
     Engine/                 BattleEngine (+Moves, +Items, +Catching, +Residual), DamageCalculator, CatchCalculator, MovePower, StatStage
     Items/                  BattleItem, BattleBag
