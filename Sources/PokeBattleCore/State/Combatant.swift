@@ -15,7 +15,7 @@ import Foundation
 /// attacks.
 ///
 /// `Codable`, so a host can persist a battle mid-fight and restore it later.
-public struct Combatant: Sendable, Codable {
+public struct Combatant: Sendable, Codable, Hashable {
 
     public let id: Int
     public let name: String

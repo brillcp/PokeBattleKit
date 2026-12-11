@@ -92,6 +92,8 @@ let events = engine.resolveRound(player: .item(BattleItem.named("hyper-potion")!
 // .usedItem, then .healed / .statusCured / .statChanged; .failed if the item can't be used
 ```
 
+`PokemonCondition` is how a Pokémon is between battles, as in the games, where it isn't healed afterwards: the HP it lost (kept as lost, so a level-up's extra HP lands on top), its status and any sleep turns left. `PokemonCondition(of:)` reads it off a combatant after a battle; `applied(to:)` puts it on the next one.
+
 Between battles, `useOutsideBattle(on:)` uses an item on a `Combatant` the way the games' bag does: healing and cures while it stands, and `revive` or `max-revive` (half or full HP, no status) once it has fainted; `canUseOutsideBattle(on:)` says whether it would do anything. Stat boosts and Poké Balls only work in battle, and a revive never does.
 
 Each item has a shop `price` in Poké Dollars (PokeAPI's own `cost` for it, or `nil` for the Master and Cherish Balls; `BattleItem.price(of:)` by name).

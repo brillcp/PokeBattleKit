@@ -271,3 +271,56 @@ struct PrizeMoneyTests {
         #expect(PrizeMoney.forWin(over: 50) > PrizeMoney.forWin(over: 5))
     }
 }
+
+// MARK: - Condition between battles
+
+@Suite("Pokémon condition")
+struct PokemonConditionTests {
+    @Test("A combatant's HP lost and status carry over to its next battle")
+    func roundTrip() {
+        var fighter = ItemTests.fighter()
+        fighter.currentHP = fighter.maxHP - 30
+        fighter.status = .burn
+
+        let condition = PokemonCondition(of: fighter)
+        let next = condition.applied(to: ItemTests.fighter())
+
+        #expect(condition.hpLost == 30)
+        #expect(next.currentHP == next.maxHP - 30)
+        #expect(next.status == .burn)
+        #expect(condition.needsHealing)
+    }
+
+    @Test("A level-up's extra max HP lands on top of the HP lost")
+    func levelUp() {
+        let pokemon = EngineTests.pokemon(name: "Riser", speed: 80)
+        var low = Combatant(pokemon: pokemon, moves: [], level: 10)
+        low.currentHP -= 10
+        let high = PokemonCondition(of: low).applied(to: Combatant(pokemon: pokemon, moves: [], level: 20))
+
+        #expect(high.maxHP > low.maxHP)
+        #expect(high.currentHP == high.maxHP - 10)
+    }
+
+    @Test("Asleep, it keeps the turns it has left; a fainted one has no status")
+    func sleepAndFainting() {
+        var sleeper = ItemTests.fighter()
+        sleeper.status = .sleep
+        sleeper.sleepTurns = 2
+        #expect(PokemonCondition(of: sleeper).applied(to: ItemTests.fighter()).sleepTurns == 2)
+
+        var fainted = ItemTests.fighter()
+        fainted.currentHP = 0
+        fainted.status = .poison
+        let condition = PokemonCondition(of: fainted)
+        #expect(condition.status == .none)
+        #expect(condition.applied(to: ItemTests.fighter()).isFainted)
+    }
+
+    @Test("Healthy is full HP with no status")
+    func healthy() {
+        #expect(!PokemonCondition.healthy.needsHealing)
+        let fighter = PokemonCondition.healthy.applied(to: ItemTests.fighter())
+        #expect(fighter.currentHP == fighter.maxHP)
+    }
+}
