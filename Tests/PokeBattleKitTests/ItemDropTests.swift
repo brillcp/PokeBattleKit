@@ -47,3 +47,17 @@ struct ItemDropTests {
         #expect(abs(Double(counts["oran-berry", default: 0]) / Double(rolls) - 0.50) < 0.02)
     }
 }
+
+/// Pins down treasures: priced from PokeAPI, and nothing in battle.
+@Suite("Treasures")
+struct TreasureTests {
+    @Test("Treasures have PokeAPI's prices, cheapest first, and aren't battle items")
+    func prices() {
+        #expect(Treasure.price(of: "nugget") == 10000)
+        #expect(Treasure.price(of: "tiny-mushroom") == 500)
+        #expect(Treasure.price(of: "potion") == nil)
+        #expect(Treasure.names.first == "tiny-mushroom")
+        #expect(Treasure.names.allSatisfy { BattleItem.named($0) == nil })
+        #expect(Treasure.names.compactMap(Treasure.price(of:)) == Treasure.names.compactMap(Treasure.price(of:)).sorted())
+    }
+}

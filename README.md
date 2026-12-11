@@ -98,6 +98,8 @@ Between battles, `useOutsideBattle(on:)` uses an item on a `Combatant` the way t
 
 Each item has a shop `price` in Poké Dollars (PokeAPI's own `cost` for it, or `nil` for the Master and Cherish Balls; `BattleItem.price(of:)` by name).
 
+`Treasure` lists the games' valuables (Nugget, Pearl, Stardust and the like) with their prices: worth nothing in battle, sold to a shop for half (`Treasure.price(of:)`).
+
 A beaten wild Pokémon can drop an item it was holding, as in the games: `ItemDrop.roll(from:)` takes its `HeldItem`s (PokeAPI's `held_items`, each a name and a chance in percent) and makes one roll out of 100, each item taking its share in order, so at most one drops (`ItemDrop.drop(from:roll:)` for a given roll).
 
 Each item is a list of `BattleItem.Effect`s (heal, cure, boost, catch) with a `target` (the user's own Pokémon, or the opponent for a Poké Ball; `targetSide(whenUsedBy:)` gives the side, and `isPokeBall` tells balls apart). `BattleState.canUse(_:by:)` is the one rule for whether an item can be used right now; the engine, `ItemStrategy` and your UI all follow it. `BattleState.apply(_:)` plays events onto a copy of the state, for a screen that updates as a turn plays out or a device without an engine.
@@ -272,7 +274,7 @@ Sources/
     Progression/            GrowthRate, Experience, LevelProgress, Learnset, LevelEvolution, WildLevel, TrainedPokemon, PrizeMoney
     State/                  BattleState, BattleRules, Combatant, Event, BattleAction, WildEncounter, Phase, Side, Status, MoveSnapshot
     Engine/                 BattleEngine (+Moves, +Items, +Catching, +Residual), DamageCalculator, CatchCalculator, MovePower, StatStage
-    Items/                  BattleItem, BattleBag, ItemPrices, ItemDrop
+    Items/                  BattleItem, BattleBag, ItemPrices, ItemDrop, Treasure
     Models/                 Move, PokemonForms
     MoveClassification/     DamageClass, recharge/self-debuff/charging/unsupported move sets, SpeciesMoveRules
     PokeAPI/                PokeAPIMove, PokeAPIType (decoding only)

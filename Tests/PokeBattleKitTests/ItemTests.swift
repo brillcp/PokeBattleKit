@@ -131,6 +131,16 @@ struct ItemTests {
         #expect(Self.item("potion").healAmount(for: c) == expected)
     }
 
+    @Test("An Oran Berry heals 10 real-game HP, a Sitrus Berry a quarter of max HP")
+    func berries() {
+        var c = Self.fighter(rules: .realGameHP)
+        c.currentHP = 1
+        #expect(Self.item("oran-berry").healAmount(for: c) == 10)
+        #expect(Self.item("sitrus-berry").healAmount(for: c) == c.maxHP / 4)
+        #expect(BattleItem.price(of: "oran-berry") == 80)
+        #expect(BattleItem.price(of: "sitrus-berry") == 80)
+    }
+
     @Test("A heal never goes past max HP")
     func healCapped() {
         var c = Self.fighter()

@@ -23,6 +23,8 @@ public extension BattleItem {
 private extension BattleItem {
     static let prices: [String: Int] = [
         "potion": 200,
+        "oran-berry": 80,
+        "sitrus-berry": 80,
         "berry-juice": 200,
         "sweet-heart": 3000,
         "fresh-water": 200,

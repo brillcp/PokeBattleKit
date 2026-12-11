@@ -48,6 +48,8 @@ public struct BattleItem: Sendable, Hashable, Codable {
         case hp(Int)
         /// Half the max HP (Revive).
         case half
+        /// A quarter of the max HP (Sitrus Berry).
+        case quarter
         /// All the way to full.
         case full
     }
@@ -164,14 +166,16 @@ public struct BattleItem: Sendable, Hashable, Codable {
 extension BattleItem.Healing {
     /// The HP this restores to `combatant`, before capping at its max: a
     /// fixed amount scaled by how much bigger the battle HP bar is
-    /// (``Combatant/maxHP`` over ``Combatant/baseMaxHP``), half, or all of
-    /// its max HP.
+    /// (``Combatant/maxHP`` over ``Combatant/baseMaxHP``), a quarter,
+    /// half, or all of its max HP.
     func amount(for combatant: Combatant) -> Int {
         switch self {
         case .full:
             return combatant.maxHP
         case .half:
             return max(1, combatant.maxHP / 2)
+        case .quarter:
+            return max(1, combatant.maxHP / 4)
         case .hp(let amount):
             let scale = Double(combatant.maxHP) / Double(max(1, combatant.baseMaxHP))
             return Int((Double(amount) * scale).rounded())
@@ -203,6 +207,8 @@ private extension BattleItem {
 
     static let healingItems: [BattleItem] = [
         BattleItem(name: "potion", effects: [.heal(.hp(20))]),
+        BattleItem(name: "oran-berry", effects: [.heal(.hp(10))]),
+        BattleItem(name: "sitrus-berry", effects: [.heal(.quarter)]),
         BattleItem(name: "berry-juice", effects: [.heal(.hp(20))]),
         BattleItem(name: "sweet-heart", effects: [.heal(.hp(20))]),
         BattleItem(name: "fresh-water", effects: [.heal(.hp(30))]),
