@@ -27,4 +27,11 @@ extension BattleEngine {
             break
         }
     }
+
+    /// Counts down `side`'s Mist, and ends it after its last turn.
+    mutating func countDownMist(side: Side, events: inout [Event]) {
+        guard combatant(side).mistTurns > 0 else { return }
+        mutate(side) { $0.mistTurns -= 1 }
+        if combatant(side).mistTurns == 0 { events.append(.mistEnded(side)) }
+    }
 }

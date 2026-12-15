@@ -84,16 +84,17 @@ public struct BattleState: Sendable {
     /// the engine, the AI and the UI: it has one, isn't due to recharge,
     /// and the item would do something. For an item on the user's own
     /// Pokémon that means uses left (``itemUseLimit``) and an effect
-    /// (``BattleItem/hasEffect(on:)``); for a Poké Ball, a catchable
-    /// opponent (``canCatch(by:)``), with no limit.
-    public func canUse(_ item: BattleItem, by side: Side) -> Bool {
+    /// (``BattleItem/hasEffect(on:moveName:)``; for an item used on one
+    /// move, on `moveName`, or on any move before one is picked); for a
+    /// Poké Ball, a catchable opponent (``canCatch(by:)``), with no limit.
+    public func canUse(_ item: BattleItem, by side: Side, moveName: String? = nil) -> Bool {
         let user = combatant(side)
         guard bag(for: side).count(of: item.name) > 0, !user.mustRecharge else { return false }
         switch item.target {
         case .opponent:
             return item.isPokeBall && canCatch(by: side)
         case .user:
-            return itemUsesLeft(for: side) != 0 && item.hasEffect(on: user)
+            return itemUsesLeft(for: side) != 0 && item.hasEffect(on: user, moveName: moveName)
         }
     }
 

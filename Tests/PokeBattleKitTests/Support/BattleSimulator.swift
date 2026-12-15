@@ -61,6 +61,11 @@ public enum BattleSimulator {
     /// handicap (``LoadoutStrategy/adjust(picks:pool:fighter:opponent:typeChart:difficulty:using:)``);
     /// `onPick` sees every move choice, for checking invariants.
     ///
+    /// As in the games, a battle always ends: once every move is out of PP
+    /// only Struggle is left, and its HP cost runs out. `maxTurns` is a
+    /// safety net well past that (accuracy drops and sleep can make a
+    /// battle long).
+    ///
     /// Every random choice (loadout handicaps, move picks and the engine's
     /// rolls) comes from `generator`, so a seeded generator replays the
     /// same battle exactly.
@@ -69,7 +74,7 @@ public enum BattleSimulator {
         opponent: Fighter<O>,
         rules: BattleRules = .standard,
         typeChart: TypeChart,
-        maxTurns: Int = 60,
+        maxTurns: Int = 200,
         using generator: inout some RandomNumberGenerator,
         onPick: (Pick) -> Void = { _ in }
     ) -> Result {

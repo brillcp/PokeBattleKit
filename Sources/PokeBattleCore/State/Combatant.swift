@@ -51,9 +51,19 @@ public struct Combatant: Sendable, Codable, Hashable {
     /// HP (capped at 15/16).
     public var toxicCounter: Int = 0
     /// Stat stages in -6...+6, keyed by PokeAPI stat name ("attack",
-    /// "special-defense", ...). Missing keys mean stage 0.
+    /// "special-defense", ..., "accuracy", "evasion"). Missing keys mean
+    /// stage 0.
     public var statStages: [String: Int]
     public internal(set) var moves: [MoveSnapshot]
+    /// PP left for each of ``moves`` that has PP, by move name. A move
+    /// that isn't in here (Struggle, or one without PP) is never used up.
+    /// See ``ppLeft(for:)``.
+    public var ppLeft: [String: Int] = [:]
+    /// Critical-hit stages added to every move's own, from Dire Hit (+2).
+    public internal(set) var critStage: Int = 0
+    /// Turns of Mist left from Guard Spec: while above 0 the opponent's
+    /// moves can't lower this combatant's stats.
+    public internal(set) var mistTurns: Int = 0
     /// Rounds this combatant has taken an action in (including ones lost to
     /// sleep, paralysis or flinching). Fake Out only works while it's 0.
     public internal(set) var turnsActive: Int = 0
@@ -104,6 +114,17 @@ public struct Combatant: Sendable, Codable, Hashable {
         self.status = .none
         self.statStages = [:]
         self.moves = moves
+        self.ppLeft = Self.fullPP(of: moves)
+    }
+
+    /// Full PP for every move in `moves` that has PP. Struggle never runs
+    /// out, as in the games.
+    public static func fullPP(of moves: [MoveSnapshot]) -> [String: Int] {
+        var pp: [String: Int] = [:]
+        for move in moves where move.name != "struggle" {
+            if let max = move.pp, max > 0 { pp[move.name] = max }
+        }
+        return pp
     }
 
     /// HP: `(2 * base + IV + EV / 4) * level / 100 + level + 10`.
@@ -153,9 +174,58 @@ public struct Combatant: Sendable, Codable, Hashable {
         return copy
     }
 
-    /// Adds `delta` to a stat stage, clamped to -6...+6.
-    public mutating func applyStage(_ stat: String, delta: Int) {
-        let next = max(-6, min(6, stage(for: stat) + delta))
+    /// Adds `delta` to a stat stage, clamped to -6...+6. Returns the change
+    /// that was made: less than `delta` near a limit, 0 at it.
+    @discardableResult
+    public mutating func applyStage(_ stat: String, delta: Int) -> Int {
+        let before = stage(for: stat)
+        let next = max(-6, min(6, before + delta))
         statStages[stat] = next
+        return next - before
+    }
+
+    // MARK: - PP
+
+    /// The PP `move` has left, or `nil` when it isn't used up (Struggle,
+    /// a move without PP, or one this combatant doesn't carry).
+    public func ppLeft(for move: some MoveData) -> Int? {
+        ppLeft[move.name]
+    }
+
+    /// The most PP `move` can have, from the carried move; `nil` when it
+    /// isn't used up.
+    public func maxPP(for move: some MoveData) -> Int? {
+        guard ppLeft[move.name] != nil else { return nil }
+        return moves.first { $0.name == move.name }?.pp
+    }
+
+    /// Whether `move` can be used: it has PP left, or isn't used up.
+    public func hasPP(for move: some MoveData) -> Bool {
+        (ppLeft[move.name] ?? 1) > 0
+    }
+
+    /// Whether every carried move with PP has run out, so only Struggle is
+    /// left, as in the games. `false` when no move is used up at all.
+    public var isOutOfPP: Bool {
+        let limited = moves.filter { ppLeft[$0.name] != nil }
+        return !limited.isEmpty && limited.count == moves.count && limited.allSatisfy { ppLeft[$0.name] == 0 }
+    }
+
+    /// The moves that aren't at full PP.
+    public var movesMissingPP: [MoveSnapshot] {
+        moves.filter { move in
+            guard let left = ppLeft[move.name], let max = move.pp else { return false }
+            return left < max
+        }
+    }
+
+    /// Restores up to `amount` PP to `moveName` (all of it with `nil`), and
+    /// returns how much it restored.
+    @discardableResult
+    public mutating func restorePP(_ amount: Int?, to moveName: String) -> Int {
+        guard let left = ppLeft[moveName], let max = moves.first(where: { $0.name == moveName })?.pp else { return 0 }
+        let next = amount.map { Swift.min(max, left + $0) } ?? max
+        ppLeft[moveName] = next
+        return next - left
     }
 }

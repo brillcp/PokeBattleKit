@@ -8,12 +8,14 @@ import Testing
 struct LootTests {
     @Test("Every item in every pool can drop")
     func everyEntryCanDrop() {
-        let types = ["normal", "water", "ice", "grass", "bug", "poison", "rock", "ground", "steel"]
         for level in [1, 16, 31, 46, 70] {
-            for type in types {
+            for type in Loot.types {
                 for entry in Loot.pool(level: level, types: [type]) {
-                    #expect(Loot.canDrop(entry.name), "\(entry.name) at \(level), \(type)")
+                    #expect(!entry.names.isEmpty)
                     #expect(entry.weight > 0)
+                    for name in entry.names {
+                        #expect(Loot.canDrop(name), "\(name) at \(level), \(type)")
+                    }
                 }
             }
         }
@@ -30,10 +32,37 @@ struct LootTests {
 
     @Test("Types add the treasures they lean towards")
     func typeFlavor() {
-        #expect(Loot.pool(level: 5, types: ["water"]).count == Loot.pool(level: 5, types: ["normal"]).count + 1)
+        #expect(names(level: 5, types: ["water"]).isSuperset(of: ["pearl", "heart-scale", "water-tera-shard"]))
+        #expect(names(level: 20, types: ["fire"]).contains("fire-gem"))
+        #expect(names(level: 40, types: ["fire"]).contains("flame-plate"))
+        #expect(!names(level: 40, types: ["normal"]).contains { $0.hasSuffix("-plate") }, "Normal has no Plate")
+        #expect(names(level: 40, types: ["rock"]).contains("helix-fossil"))
         #expect(names(level: 35, types: ["rock"]).contains("rare-bone"))
         #expect(names(level: 50, types: ["grass"]).contains("balm-mushroom"))
         #expect(!names(level: 5, types: ["normal"]).contains("stardust"))
+    }
+
+    @Test("A set entry picks its items evenly")
+    func sets() {
+        let pool = [Loot.Entry("potion", weight: 1), Loot.Entry(oneOf: ["a", "b", "c", "d"], weight: 1)]
+        #expect(Loot.pick(from: pool, roll: 0.4) == "potion")
+        #expect(Loot.pick(from: pool, roll: 0.5) == "a")
+        #expect(Loot.pick(from: pool, roll: 0.7) == "b")
+        #expect(Loot.pick(from: pool, roll: 0.99) == "d")
+    }
+
+    @Test("Every new battle item and treasure can turn up in some pool")
+    func everythingDrops() {
+        let dropped = Set([1, 16, 31, 46].flatMap { level in
+            Loot.types.flatMap { Loot.pool(level: level, types: [$0]).flatMap(\.names) }
+        })
+        let unreachable = Set(Treasure.names).subtracting(dropped)
+        #expect(unreachable.isEmpty, "\(unreachable.sorted())")
+        let battle: Set = [
+            "ether", "max-ether", "elixir", "max-elixir", "leppa-berry", "x-accuracy", "dire-hit", "guard-spec",
+            "rage-candy-bar", "revival-herb", "max-honey", "sport-ball", "friend-ball",
+        ]
+        #expect(battle.isSubset(of: dropped))
     }
 
     @Test("A held item that can drop comes first")
@@ -77,6 +106,6 @@ struct LootTests {
     }
 
     private func names(level: Int, types: [String] = []) -> Set<String> {
-        Set(Loot.pool(level: level, types: types).map(\.name))
+        Set(Loot.pool(level: level, types: types).flatMap(\.names))
     }
 }

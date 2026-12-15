@@ -361,7 +361,7 @@ struct EventPlaybackTests {
 struct ItemPriceTests {
     @Test("Every supported item has a price, except the ones no shop sells")
     func everyItemPriced() {
-        let unsold: Set<String> = ["master-ball", "cherish-ball"]
+        let unsold: Set<String> = ["master-ball", "cherish-ball", "friend-ball"]
         for item in BattleItem.all {
             if unsold.contains(item.name) {
                 #expect(item.price == nil, "\(item.name)")

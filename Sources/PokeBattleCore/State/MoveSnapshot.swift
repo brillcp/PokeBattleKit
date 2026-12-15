@@ -29,6 +29,7 @@ public struct MoveSnapshot: MoveData, Codable, Hashable, Sendable {
     public let maxHits: Int?
     public let critRate: Int
     public let flinchChance: Int
+    public let pp: Int?
 
     public init(
         name: String,
@@ -51,7 +52,8 @@ public struct MoveSnapshot: MoveData, Codable, Hashable, Sendable {
         minHits: Int? = nil,
         maxHits: Int? = nil,
         critRate: Int = 0,
-        flinchChance: Int = 0
+        flinchChance: Int = 0,
+        pp: Int? = nil
     ) {
         self.name = name
         self.displayName = displayName
@@ -74,6 +76,7 @@ public struct MoveSnapshot: MoveData, Codable, Hashable, Sendable {
         self.maxHits = maxHits
         self.critRate = critRate
         self.flinchChance = flinchChance
+        self.pp = pp
     }
 
     /// Build a snapshot from any `MoveData` conformer.
@@ -99,5 +102,18 @@ public struct MoveSnapshot: MoveData, Codable, Hashable, Sendable {
         self.maxHits = source.maxHits
         self.critRate = source.critRate
         self.flinchChance = source.flinchChance
+        self.pp = source.pp
     }
+}
+
+public extension MoveSnapshot {
+    /// Struggle, what a Pokémon uses once every move it carries is out of
+    /// PP, as in the games: 50 power, never misses, typeless (see
+    /// ``SpeciesMoveRules``), and costs the user a quarter of its max HP.
+    /// It has no PP of its own.
+    static let struggle = MoveSnapshot(
+        name: "struggle", displayName: "Struggle", power: 50, accuracy: nil, priority: 0,
+        damageClass: "physical", typeName: "normal", ailment: "none", ailmentChance: 0, drain: 0, healing: -25,
+        effectChance: nil, statChangeNames: [], statChangeDeltas: [], isRechargeMove: false, hasSelfDebuff: false
+    )
 }

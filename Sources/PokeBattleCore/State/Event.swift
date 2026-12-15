@@ -43,9 +43,28 @@ public enum Event: Sendable, Codable {
     case statusApplied(Side, Status)
     /// End-of-round burn or poison damage.
     case statusTick(Side, Status, amount: Int)
-    /// A stat stage change; `stat` is the PokeAPI stat name and `delta` the
-    /// requested change, which may have been clamped at +/-6.
+    /// A stat stage change; `stat` is the PokeAPI stat name (including
+    /// "accuracy" and "evasion") and `delta` the change made, which is less
+    /// than the move's when it reached +/-6.
     case statChanged(Side, stat: String, delta: Int)
+    /// A status move couldn't change `side`'s `stat` because it's already
+    /// at +6 (`rising`) or -6: "won't go any higher" or "any lower".
+    case statAtLimit(Side, stat: String, rising: Bool)
+    /// `side`'s move took one PP from `moveName` (its PokeAPI name). Not a
+    /// result to show; it keeps a follower's PP in step (see
+    /// ``BattleState/apply(_:)``).
+    case ppSpent(Side, moveName: String)
+    /// An item restored `amount` PP to `side`'s `moveName`.
+    case ppRestored(Side, moveName: String, amount: Int)
+    /// Dire Hit: `side`'s critical-hit stage rose ("is getting pumped").
+    case gettingPumped(Side)
+    /// Guard Spec: `side` is shrouded in Mist, so the opponent can't lower
+    /// its stats for five turns.
+    case mistStarted(Side)
+    /// The Mist kept `side`'s stats from being lowered.
+    case protectedByMist(Side)
+    /// `side`'s Mist wore off at the end of the round.
+    case mistEnded(Side)
     case healed(Side, amount: Int)
     /// Damage the attacker takes from its own move (negative drain).
     case recoil(Side, amount: Int)
@@ -98,6 +117,13 @@ public enum Event: Sendable, Codable {
              .statusApplied(let side, _),
              .statusTick(let side, _, _),
              .statChanged(let side, _, _),
+             .statAtLimit(let side, _, _),
+             .ppSpent(let side, _),
+             .ppRestored(let side, _, _),
+             .gettingPumped(let side),
+             .mistStarted(let side),
+             .protectedByMist(let side),
+             .mistEnded(let side),
              .healed(let side, _),
              .recoil(let side, _),
              .recharging(let side),
@@ -132,6 +158,13 @@ public enum Event: Sendable, Codable {
         case .statusApplied(let side, let status): .statusApplied(transform(side), status)
         case .statusTick(let side, let status, let amount): .statusTick(transform(side), status, amount: amount)
         case .statChanged(let side, let stat, let delta): .statChanged(transform(side), stat: stat, delta: delta)
+        case .statAtLimit(let side, let stat, let rising): .statAtLimit(transform(side), stat: stat, rising: rising)
+        case .ppSpent(let side, let moveName): .ppSpent(transform(side), moveName: moveName)
+        case .ppRestored(let side, let moveName, let amount): .ppRestored(transform(side), moveName: moveName, amount: amount)
+        case .gettingPumped(let side): .gettingPumped(transform(side))
+        case .mistStarted(let side): .mistStarted(transform(side))
+        case .protectedByMist(let side): .protectedByMist(transform(side))
+        case .mistEnded(let side): .mistEnded(transform(side))
         case .healed(let side, let amount): .healed(transform(side), amount: amount)
         case .recoil(let side, let amount): .recoil(transform(side), amount: amount)
         case .recharging(let side): .recharging(transform(side))
@@ -149,6 +182,13 @@ public enum Event: Sendable, Codable {
         }
     }
 
+    /// Whether the event is something that happened to show the player,
+    /// rather than bookkeeping: everything but ``ppSpent(_:moveName:)``.
+    public var isResult: Bool {
+        if case .ppSpent = self { return false }
+        return true
+    }
+
     /// The same event seen from the other side: every ``Side`` flipped, the
     /// rest unchanged. For networked battles, where one device resolves
     /// rounds from its own perspective and the other plays them mirrored so
@@ -160,7 +200,7 @@ public enum Event: Sendable, Codable {
     // MARK: - Codable
 
     private enum CodingKeys: String, CodingKey {
-        case type, side, moveName, itemName, amount, effectiveness, crit, status, stat, delta, winner, count
+        case type, side, moveName, itemName, amount, effectiveness, crit, status, stat, delta, winner, count, rising
     }
 
     public init(from decoder: Decoder) throws {
@@ -191,6 +231,16 @@ public enum Event: Sendable, Codable {
             self = .statusTick(side, try c.decode(Status.self, forKey: .status), amount: try c.decode(Int.self, forKey: .amount))
         case "statChanged":
             self = .statChanged(side, stat: try c.decode(String.self, forKey: .stat), delta: try c.decode(Int.self, forKey: .delta))
+        case "statAtLimit":
+            self = .statAtLimit(side, stat: try c.decode(String.self, forKey: .stat), rising: try c.decode(Bool.self, forKey: .rising))
+        case "ppSpent":
+            self = .ppSpent(side, moveName: try c.decode(String.self, forKey: .moveName))
+        case "ppRestored":
+            self = .ppRestored(side, moveName: try c.decode(String.self, forKey: .moveName), amount: try c.decode(Int.self, forKey: .amount))
+        case "gettingPumped": self = .gettingPumped(side)
+        case "mistStarted": self = .mistStarted(side)
+        case "protectedByMist": self = .protectedByMist(side)
+        case "mistEnded": self = .mistEnded(side)
         case "healed":
             self = .healed(side, amount: try c.decode(Int.self, forKey: .amount))
         case "recoil":
@@ -250,6 +300,25 @@ public enum Event: Sendable, Codable {
             try c.encode("statChanged", forKey: .type)
             try c.encode(stat, forKey: .stat)
             try c.encode(delta, forKey: .delta)
+        case .statAtLimit(_, let stat, let rising):
+            try c.encode("statAtLimit", forKey: .type)
+            try c.encode(stat, forKey: .stat)
+            try c.encode(rising, forKey: .rising)
+        case .ppSpent(_, let moveName):
+            try c.encode("ppSpent", forKey: .type)
+            try c.encode(moveName, forKey: .moveName)
+        case .ppRestored(_, let moveName, let amount):
+            try c.encode("ppRestored", forKey: .type)
+            try c.encode(moveName, forKey: .moveName)
+            try c.encode(amount, forKey: .amount)
+        case .gettingPumped:
+            try c.encode("gettingPumped", forKey: .type)
+        case .mistStarted:
+            try c.encode("mistStarted", forKey: .type)
+        case .protectedByMist:
+            try c.encode("protectedByMist", forKey: .type)
+        case .mistEnded:
+            try c.encode("mistEnded", forKey: .type)
         case .healed(_, let amount):
             try c.encode("healed", forKey: .type)
             try c.encode(amount, forKey: .amount)

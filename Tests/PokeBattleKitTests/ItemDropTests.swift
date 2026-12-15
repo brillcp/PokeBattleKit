@@ -56,7 +56,9 @@ struct TreasureTests {
         #expect(Treasure.price(of: "nugget") == 10000)
         #expect(Treasure.price(of: "tiny-mushroom") == 500)
         #expect(Treasure.price(of: "potion") == nil)
-        #expect(Treasure.names.first == "tiny-mushroom")
+        #expect(Treasure.price(of: "relic-crown") == 600_000, "Not priced in PokeAPI: ours")
+        #expect(Treasure.names.first == "stretchy-spring")
+        #expect(Set(Treasure.names).count == Treasure.names.count)
         #expect(Treasure.names.allSatisfy { BattleItem.named($0) == nil })
         #expect(Treasure.names.compactMap(Treasure.price(of:)) == Treasure.names.compactMap(Treasure.price(of:)).sorted())
     }

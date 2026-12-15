@@ -66,7 +66,7 @@ extension MoveScoring {
             let expected = expectedDamage(move, attacker: attacker, defender: defender, typeChart: typeChart)
             if expected > result.expected {
                 let maxDamage = DamageCalculator.estimateDamage(move: move, attacker: attacker, defender: defender, typeChart: typeChart)
-                result = (expected, maxDamage, Double(move.accuracy ?? 100) / 100)
+                result = (expected, maxDamage, BattleEngine.hitChance(of: move, attacker: attacker, defender: defender))
             }
         }
         return result

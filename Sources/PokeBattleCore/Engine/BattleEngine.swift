@@ -83,7 +83,10 @@ public struct BattleEngine: Sendable {
     /// ``Event/failed(_:)`` and stays in the bag.
     ///
     /// The moves don't need to belong to the combatants; the engine uses
-    /// whatever it's given. PP is not tracked.
+    /// whatever it's given. A move the combatant carries takes one PP once
+    /// it's past sleep, freeze and paralysis (``Event/ppSpent(_:moveName:)``);
+    /// hosts offer only moves with PP left (``Combatant/hasPP(for:)``), and
+    /// Struggle when none have any.
     ///
     /// - Parameter generator: The source of every random roll in the round.
     ///   Pass a seeded generator to make battles reproducible.
@@ -136,6 +139,9 @@ public struct BattleEngine: Sendable {
                 events.append(.ended(winner: side.opposite))
                 return events
             }
+        }
+        for side in order {
+            countDownMist(side: side, events: &events)
         }
 
         state.phase = .selectingMove
@@ -224,8 +230,8 @@ extension BattleEngine {
         switch action {
         case .move(let move):
             performAction(side: side, move: move, events: &events, round: &round, using: &generator)
-        case .item(let item):
-            useItem(item, side: side, events: &events, round: &round, using: &generator)
+        case .item(let item, let moveName):
+            useItem(item, on: moveName, side: side, events: &events, round: &round, using: &generator)
         }
     }
 

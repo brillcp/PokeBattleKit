@@ -40,6 +40,16 @@ extension BattleState {
             }
         case .statChanged(let side, let stat, let delta):
             mutate(side) { $0.applyStage(stat, delta: delta) }
+        case .ppSpent(let side, let moveName):
+            mutate(side) { if let left = $0.ppLeft[moveName] { $0.ppLeft[moveName] = max(0, left - 1) } }
+        case .ppRestored(let side, let moveName, let amount):
+            mutate(side) { $0.restorePP(amount, to: moveName) }
+        case .gettingPumped(let side):
+            mutate(side) { $0.critStage += BattleItem.direHitStages }
+        case .mistStarted(let side):
+            mutate(side) { $0.mistTurns = BattleItem.mistTurns }
+        case .mistEnded(let side):
+            mutate(side) { $0.mistTurns = 0 }
         case .usedItem(let side, let itemName):
             let counts = BattleItem.named(itemName)?.countsTowardLimit ?? true
             if side == .player {
@@ -50,7 +60,8 @@ extension BattleState {
                 if counts { opponentItemsUsed += 1 }
             }
         case .used, .missed, .fullyParalyzed, .fastAsleep, .frozenSolid, .recharging, .lostFocus,
-             .flinched, .failed, .hitCount, .fainted, .ended, .ballShook, .caught, .brokeFree:
+             .flinched, .failed, .hitCount, .fainted, .ended, .ballShook, .caught, .brokeFree,
+             .statAtLimit, .protectedByMist:
             break
         }
     }

@@ -8,7 +8,9 @@ import Foundation
 /// first.
 public enum BattleAction<M: MoveData> {
     case move(M)
-    case item(BattleItem)
+    /// An item from the bag. `moveName` is the move it's used on, for an
+    /// item that restores one move's PP (``BattleItem/targetsMove``).
+    case item(BattleItem, moveName: String? = nil)
 }
 
 extension BattleAction: Sendable where M: Sendable {}

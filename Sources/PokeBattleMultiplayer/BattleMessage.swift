@@ -29,7 +29,9 @@ public enum TurnMessage: Codable, Sendable {
     case moveCommitted(moveName: String, turnNumber: Int)
     /// A side committed to using an item (its PokeAPI name) for turn
     /// `turnNumber`, instead of a move.
-    case itemCommitted(itemName: String, turnNumber: Int)
+    /// `moveName` is the move it's used on, for an item that restores one
+    /// move's PP.
+    case itemCommitted(itemName: String, turnNumber: Int, moveName: String? = nil)
     /// The host's resolved events for turn `turnNumber`, from the host's
     /// perspective.
     case roundResolved(events: [Event], turnNumber: Int)
@@ -58,7 +60,8 @@ public enum TurnMessage: Codable, Sendable {
         case "itemCommitted":
             self = .itemCommitted(
                 itemName: try c.decode(String.self, forKey: .itemName),
-                turnNumber: try c.decode(Int.self, forKey: .turnNumber)
+                turnNumber: try c.decode(Int.self, forKey: .turnNumber),
+                moveName: try c.decodeIfPresent(String.self, forKey: .moveName)
             )
         case "roundResolved":
             self = .roundResolved(
@@ -79,10 +82,11 @@ public enum TurnMessage: Codable, Sendable {
             try c.encode("moveCommitted", forKey: .type)
             try c.encode(name, forKey: .moveName)
             try c.encode(turn, forKey: .turnNumber)
-        case .itemCommitted(let name, let turn):
+        case .itemCommitted(let name, let turn, let moveName):
             try c.encode("itemCommitted", forKey: .type)
             try c.encode(name, forKey: .itemName)
             try c.encode(turn, forKey: .turnNumber)
+            try c.encodeIfPresent(moveName, forKey: .moveName)
         case .roundResolved(let events, let turn):
             try c.encode("roundResolved", forKey: .type)
             try c.encode(events, forKey: .events)

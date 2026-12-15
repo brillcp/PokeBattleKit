@@ -8,6 +8,7 @@ extension BattleEngine {
     /// item can be used at all is ``BattleState/canUse(_:by:)``.
     mutating func useItem(
         _ item: BattleItem,
+        on moveName: String?,
         side: Side,
         events: inout [Event],
         round: inout Round,
@@ -24,9 +25,11 @@ extension BattleEngine {
             return
         }
 
-        // Not in the bag, past the limit, or nothing to do: the item isn't
-        // used.
-        guard state.canUse(item, by: side), removeFromBag(item.name, side: side) else {
+        // Not in the bag, past the limit, nothing to do, or no move picked
+        // for an item used on one: the item isn't used.
+        guard !item.targetsMove || moveName != nil,
+              state.canUse(item, by: side, moveName: moveName),
+              removeFromBag(item.name, side: side) else {
             events.append(.failed(side))
             return
         }
@@ -36,7 +39,7 @@ extension BattleEngine {
         events.append(.usedItem(side, itemName: item.name))
 
         for effect in item.effects {
-            apply(effect, of: item, side: side, user: user, events: &events, round: &round, using: &generator)
+            apply(effect, of: item, on: moveName, side: side, user: user, events: &events, round: &round, using: &generator)
         }
     }
 
@@ -45,6 +48,7 @@ extension BattleEngine {
     mutating func apply(
         _ effect: BattleItem.Effect,
         of item: BattleItem,
+        on moveName: String?,
         side: Side,
         user: Combatant,
         events: inout [Event],
@@ -67,9 +71,24 @@ extension BattleEngine {
             }
             events.append(.statusCured(side, status))
         case .boost(let stat, let stages):
-            guard combatant(side).stage(for: stat) < 6 else { return }
-            mutate(side) { $0.applyStage(stat, delta: stages) }
-            events.append(.statChanged(side, stat: stat, delta: stages))
+            var applied = 0
+            mutate(side) { applied = $0.applyStage(stat, delta: stages) }
+            guard applied != 0 else { return }
+            events.append(.statChanged(side, stat: stat, delta: applied))
+        case .critBoost(let stages):
+            guard combatant(side).critStage == 0 else { return }
+            mutate(side) { $0.critStage += stages }
+            events.append(.gettingPumped(side))
+        case .mist(let turns):
+            guard combatant(side).mistTurns == 0 else { return }
+            mutate(side) { $0.mistTurns = turns }
+            events.append(.mistStarted(side))
+        case .restorePP(let restore):
+            for name in BattleItem.movesToRestore(restore, on: combatant(side), moveName: moveName) {
+                var restored = 0
+                mutate(side) { restored = $0.restorePP(restore.amount, to: name) }
+                if restored > 0 { events.append(.ppRestored(side, moveName: name, amount: restored)) }
+            }
         case .catchPokemon(let bonus):
             rollCatch(bonus, thrower: user, side: side, events: &events, round: &round, using: &generator)
         case .revive:

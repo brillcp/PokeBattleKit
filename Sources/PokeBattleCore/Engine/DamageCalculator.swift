@@ -86,7 +86,7 @@ public enum DamageCalculator {
         using generator: inout some RandomNumberGenerator
     ) -> (damage: Int, effectiveness: Double, crit: Bool) {
         let typeMult = typeChart.multiplier(attacking: move.typeName, defenders: defender.typeNames)
-        let crit = forceCritical ?? (Double.random(in: 0..<1, using: &generator) < criticalChance(stage: move.critRate))
+        let crit = forceCritical ?? (Double.random(in: 0..<1, using: &generator) < criticalChance(stage: move.critRate + attacker.critStage))
         guard typeMult > 0 else { return (0, 0, crit) }
 
         let base = baseDamage(power: power, move: move, attacker: attacker, defender: defender, critical: crit)

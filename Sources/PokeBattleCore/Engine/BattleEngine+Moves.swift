@@ -25,8 +25,12 @@ extension BattleEngine {
         using generator: inout some RandomNumberGenerator
     ) {
         // The move as this Pokémon uses it (species rules like Ivy Cudgel's
-        // type), so everything below sees the real type and effects.
-        let move = move.resolved(for: combatant(side))
+        // type), so everything below sees the real type and effects. A move
+        // with no PP left can't be used: Struggle instead, as in the games
+        // once every move is out.
+        let move = combatant(side).hasPP(for: move)
+            ? move.resolved(for: combatant(side))
+            : MoveSnapshot.struggle.resolved(for: combatant(side))
         let isFirstTurn = combatant(side).turnsActive == 0
         mutate(side) { $0.turnsActive += 1 }
 
@@ -79,6 +83,10 @@ extension BattleEngine {
             return
         }
 
+        // Past everything that stops a Pokémon from acting, the move takes
+        // its PP, as in the games: a miss or a failure still costs it.
+        spendPP(on: move.name, side: side, events: &events)
+
         // Rest: heals what a full heal is in the games (the real level-50
         // HP, see `Combatant.baseMaxHP`), then sleep. Replaces any existing
         // status and still puts the user to sleep at full HP.
@@ -112,9 +120,9 @@ extension BattleEngine {
             return
         }
 
-        // PokeAPI reports `nil` accuracy for moves that never miss. Accuracy
-        // and evasion stat stages are not applied.
-        let accuracy = Double(move.accuracy ?? 100) / 100.0
+        // PokeAPI reports `nil` accuracy for moves that never miss; the
+        // rest hit by their accuracy times the accuracy and evasion stages.
+        let accuracy = Self.hitChance(of: move, attacker: combatant(side), defender: combatant(side.opposite))
         guard Double.random(in: 0..<1, using: &generator) < accuracy else {
             events.append(.missed(side))
             return
@@ -276,18 +284,45 @@ extension BattleEngine {
         let triggersStatChange = !moveHadNoEffect
             && (move.hasSelfDebuff || Double.random(in: 0..<1, using: &generator) < secondaryGate)
         if triggersStatChange {
+            // A status move (Growl) says so when it can't change a stat; a
+            // damaging move's secondary change just doesn't happen, as in
+            // the games.
+            let isStatusMove = move.damageClassKind == .status
+            var mistReported = false
             for change in move.statChanges {
                 let target: Side = change.target == .user ? side : side.opposite
-                mutate(target) { $0.applyStage(change.stat, delta: change.delta) }
-                events.append(.statChanged(target, stat: change.stat, delta: change.delta))
+                if target != side, change.delta < 0, combatant(target).mistTurns > 0 {
+                    if isStatusMove, !mistReported {
+                        events.append(.protectedByMist(target))
+                        mistReported = true
+                    }
+                    continue
+                }
+                var applied = 0
+                mutate(target) { applied = $0.applyStage(change.stat, delta: change.delta) }
+                if applied != 0 {
+                    events.append(.statChanged(target, stat: change.stat, delta: applied))
+                } else if isStatusMove {
+                    events.append(.statAtLimit(target, stat: change.stat, rising: change.delta > 0))
+                }
             }
         }
 
         // Nothing happened (e.g. a status move into an already-statused
         // target): emit the "no effect" event so the UI always has a result
-        // to show after `.used`.
-        if events.count == baselineEventCount {
+        // to show after `.used`. Spending PP doesn't count as a result.
+        if !events[baselineEventCount...].contains(where: \.isResult) {
             events.append(.damaged(side.opposite, amount: 0, effectiveness: 0, crit: false))
         }
+    }
+}
+
+extension BattleEngine {
+    /// Takes one PP from `side`'s `moveName`, if it's used up at all, and
+    /// reports it with ``Event/ppSpent(_:moveName:)``.
+    mutating func spendPP(on moveName: String, side: Side, events: inout [Event]) {
+        guard let left = combatant(side).ppLeft[moveName], left > 0 else { return }
+        mutate(side) { $0.ppLeft[moveName] = left - 1 }
+        events.append(.ppSpent(side, moveName: moveName))
     }
 }

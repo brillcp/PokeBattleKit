@@ -131,16 +131,17 @@ public enum MoveScoring {
         return score
     }
 
-    /// Whether `move` can have any effect: false for moves the defender's
-    /// type is immune to, Thunder Wave into a Ground type, Venom Drench and
-    /// Dream Eater without a poisoned or sleeping target, and Fake Out after
-    /// the attacker's first turn.
+    /// Whether `move` can have any effect: false for a move out of PP,
+    /// moves the defender's type is immune to, Thunder Wave into a Ground
+    /// type, Venom Drench and Dream Eater without a poisoned or sleeping
+    /// target, and Fake Out after the attacker's first turn.
     public static func isUsable(
         _ move: some MoveData,
         attacker: Combatant,
         defender: Combatant,
         typeChart: some TypeEffectivenessProviding
     ) -> Bool {
+        guard attacker.hasPP(for: move) else { return false }
         let move = move.resolved(for: attacker)
         if MoveClassification.requiresPoisonedTarget.contains(move.name), defender.status != .poison { return false }
         if MoveClassification.requiresSleepingTarget.contains(move.name), defender.status != .sleep { return false }
@@ -163,6 +164,6 @@ public enum MoveScoring {
     ) -> Double {
         guard isUsable(move, attacker: attacker, defender: defender, typeChart: typeChart) else { return 0 }
         let estimate = DamageCalculator.estimateDamage(move: move, attacker: attacker, defender: defender, typeChart: typeChart)
-        return Double(estimate) * Weights.averageRoll * Double(move.accuracy ?? 100) / 100
+        return Double(estimate) * Weights.averageRoll * BattleEngine.hitChance(of: move, attacker: attacker, defender: defender)
     }
 }

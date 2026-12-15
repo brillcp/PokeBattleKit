@@ -106,9 +106,14 @@ struct PokedexSimulationTests {
             (result.finalState.player, result.playerLoadout, result.finalState.opponent),
             (result.finalState.opponent, result.opponentLoadout, result.finalState.player),
         ]
-        for (attacker, loadout, foe) in sides where !loadout.contains(where: {
-            $0.isDamage && MoveScoring.isUsable($0, attacker: attacker, defender: foe, typeChart: chart)
-        }) {
+        // The loadout as picked: PP running out during the battle doesn't
+        // count against it.
+        for (spent, loadout, foe) in sides {
+            var attacker = spent
+            attacker.ppLeft = Combatant.fullPP(of: attacker.moves)
+            guard !loadout.contains(where: {
+                $0.isDamage && MoveScoring.isUsable($0, attacker: attacker, defender: foe, typeChart: chart)
+            }) else { continue }
             report.emptyLoadouts.append("\(attacker.name) vs \(foe.name): \(loadout.map(\.name))")
         }
         guard let winner = result.winner else {

@@ -58,6 +58,9 @@ public protocol MoveData {
     /// Percent chance to make the target flinch (lose its action this
     /// round if it hasn't moved yet). Defaults to 0.
     var flinchChance: Int { get }
+    /// How many times the move can be used before it has to be restored;
+    /// `nil` when it isn't limited. Defaults to `nil`.
+    var pp: Int? { get }
 }
 
 /// Who a move's stat changes apply to.
@@ -74,6 +77,7 @@ public extension MoveData {
     var maxHits: Int? { nil }
     var critRate: Int { 0 }
     var flinchChance: Int { 0 }
+    var pp: Int? { nil }
 }
 
 public extension MoveData {

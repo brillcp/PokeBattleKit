@@ -67,7 +67,7 @@ public struct PeerBattle: Sendable {
     /// What the peer committed, by name, until the host resolves it.
     fileprivate enum PeerAction {
         case move(String)
-        case item(String)
+        case item(String, moveName: String?)
     }
 
     /// - Parameters:
@@ -94,7 +94,7 @@ public struct PeerBattle: Sendable {
         committedAction = action
         let message: TurnMessage = switch action {
         case .move(let move): .moveCommitted(moveName: move.name, turnNumber: turnNumber)
-        case .item(let item): .itemCommitted(itemName: item.name, turnNumber: turnNumber)
+        case .item(let item, let moveName): .itemCommitted(itemName: item.name, turnNumber: turnNumber, moveName: moveName)
         }
         return [.send(message)] + resolveIfReady()
     }
@@ -105,8 +105,8 @@ public struct PeerBattle: Sendable {
         switch message {
         case .moveCommitted(let name, let turn):
             return receivePeerAction(.move(name), turn: turn)
-        case .itemCommitted(let name, let turn):
-            return receivePeerAction(.item(name), turn: turn)
+        case .itemCommitted(let name, let turn, let moveName):
+            return receivePeerAction(.item(name, moveName: moveName), turn: turn)
         case .roundResolved(let events, let turn):
             guard role == .guest, committedAction != nil, turn == turnNumber else { return [] }
             committedAction = nil
@@ -139,8 +139,8 @@ private extension PeerBattle {
         switch peerAction {
         case .move(let name):
             return peerMoves.first { $0.name == name }.map { .move($0) }
-        case .item(let name):
-            return BattleItem.named(name).map { .item($0) }
+        case .item(let name, let moveName):
+            return BattleItem.named(name).map { .item($0, moveName: moveName) }
         case nil:
             return nil
         }

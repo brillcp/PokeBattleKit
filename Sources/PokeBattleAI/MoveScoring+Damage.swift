@@ -12,7 +12,7 @@ extension MoveScoring {
         outlook: Outlook,
         typeChart: some TypeEffectivenessProviding
     ) -> Double {
-        let accuracy = Double(move.accuracy ?? 100) / 100
+        let accuracy = BattleEngine.hitChance(of: move, attacker: fighter, defender: opponent)
         let estimate = Double(DamageCalculator.estimateDamage(move: move, attacker: fighter, defender: opponent, typeChart: typeChart))
         let hp = Double(opponent.currentHP)
         let dealt = min(estimate * Weights.averageRoll, hp)

@@ -2,7 +2,7 @@ import Foundation
 
 public extension BattleItem {
     /// What the item costs in a shop, in Poké Dollars, or `nil` for one no
-    /// shop sells (Master Ball, Cherish Ball).
+    /// shop sells (Master Ball, Cherish Ball, Friend Ball).
     ///
     /// The prices are PokeAPI's own: the `cost` column of its
     /// `items.csv`. Its item endpoint no longer serves that field, and its
@@ -77,5 +77,17 @@ private extension BattleItem {
         "x-sp-def": 2000,
         "x-speed": 1000,
         "max-mushrooms": 6000,
+        "x-accuracy": 1000,
+        "rage-candy-bar": 350,
+        "revival-herb": 2800,
+        "max-honey": 4000,
+        "sport-ball": 300,
+        "dire-hit": 1000,
+        "guard-spec": 1500,
+        "ether": 1200,
+        "max-ether": 2000,
+        "elixir": 3000,
+        "max-elixir": 4500,
+        "leppa-berry": 80,
     ]
 }

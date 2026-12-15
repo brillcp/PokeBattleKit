@@ -129,6 +129,7 @@ public enum MoveClassification {
     /// engine doesn't model (confusion, trapping, ...) are ignored, and so
     /// are switching, field and lock-in effects.
     public static let approximations: [String: String] = [
+        "defog": "only its evasion drop",
         "stockpile": "only its Defense and Special Defense boost",
         "strength-sap": "only its Attack drop, not the heal",
         "syrup-bomb": "a one-off Speed drop instead of three turns of drops",
@@ -138,10 +139,9 @@ public enum MoveClassification {
         "purify": "a heal for the user only",
     ]
 
-    /// Stats with stat stages the engine applies. Accuracy and evasion
-    /// aren't modeled.
+    /// Stats with stat stages the engine applies.
     public static let modeledStats: Set<String> = [
-        "attack", "defense", "special-attack", "special-defense", "speed"
+        "attack", "defense", "special-attack", "special-defense", "speed", "accuracy", "evasion"
     ]
 
     /// PokeAPI move targets that mean the move affects its user.

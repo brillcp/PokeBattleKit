@@ -29,10 +29,36 @@ public struct BattleItem: Sendable, Hashable, Codable {
         /// Thrown at a wild opponent to catch it (see ``CatchCalculator``).
         case catchPokemon(CatchBonus)
         /// Brings a fainted Pokémon back with this much HP and no status.
-        /// Only outside battle (``useOutsideBattle(on:)``): in a one-on-one
-        /// battle a fainted Pokémon has already lost.
+        /// Only outside battle (``useOutsideBattle(on:moveName:)``): in a
+        /// one-on-one battle a fainted Pokémon has already lost.
         case revive(Healing)
+        /// Raises the user's critical-hit stage by this much (Dire Hit).
+        /// Fails once it's raised.
+        case critBoost(stages: Int)
+        /// Shrouds the user in Mist for this many turns, so the opponent's
+        /// moves can't lower its stats (Guard Spec). Fails while it lasts.
+        case mist(turns: Int)
+        /// Restores PP (Ether, Elixir).
+        case restorePP(PPRestore)
     }
+
+    /// How much PP an item restores, and to which moves.
+    public struct PPRestore: Sendable, Hashable, Codable {
+        /// PP restored to each move; `nil` for all of it.
+        public let amount: Int?
+        /// Every move (Elixir), or the one the player picks (Ether).
+        public let allMoves: Bool
+
+        public init(amount: Int?, allMoves: Bool) {
+            self.amount = amount
+            self.allMoves = allMoves
+        }
+    }
+
+    /// Critical-hit stages Dire Hit adds, as in Gen VII+.
+    public static let direHitStages = 2
+    /// Turns Guard Spec's Mist lasts, counting the turn it's used.
+    public static let mistTurns = 5
 
     /// Who an item acts on.
     public enum Target: Sendable, Hashable {
@@ -129,6 +155,18 @@ public struct BattleItem: Sendable, Hashable, Codable {
         effects.compactMap { if case .boost(let stat, _) = $0 { stat } else { nil } }
     }
 
+    /// The PP the item restores, for an Ether or Elixir.
+    public var ppRestore: PPRestore? {
+        for case .restorePP(let restore) in effects { return restore }
+        return nil
+    }
+
+    /// Whether the item is used on one of the Pokémon's moves, which the
+    /// player picks (Ether, Max Ether, Leppa Berry).
+    public var targetsMove: Bool {
+        ppRestore.map { !$0.allMoves } ?? false
+    }
+
     /// HP this item would restore to `combatant` right now: the item's
     /// real-game amount scaled by how much bigger the battle HP bar is
     /// (``Combatant/maxHP`` over ``Combatant/baseMaxHP``), capped at the
@@ -143,23 +181,38 @@ public struct BattleItem: Sendable, Hashable, Codable {
     }
 
     /// Whether this item would do anything for `combatant` as the user:
-    /// restore HP, cure its status, or raise a stat that isn't at +6 yet.
-    /// Always `false` for a Poké Ball, which acts on the opponent; use
-    /// ``BattleState/canUse(_:by:)`` for the full rule.
-    public func hasEffect(on combatant: Combatant) -> Bool {
-        effects.contains { hasEffect($0, on: combatant) }
+    /// restore HP, cure its status, raise a stat that isn't at +6 yet, or
+    /// restore PP (to `moveName`, for an item used on one move; to any
+    /// move without it). Always `false` for a Poké Ball, which acts on the
+    /// opponent; use ``BattleState/canUse(_:by:moveName:)`` for the full
+    /// rule.
+    public func hasEffect(on combatant: Combatant, moveName: String? = nil) -> Bool {
+        effects.contains { hasEffect($0, on: combatant, moveName: moveName) }
     }
 
-    /// Whether `effect` would do anything for `combatant`. Healing and
-    /// cures need it standing; a revive needs it fainted.
-    func hasEffect(_ effect: Effect, on combatant: Combatant) -> Bool {
+    /// Whether `effect` would do anything for `combatant`. Healing, cures
+    /// and PP need it standing; a revive needs it fainted.
+    func hasEffect(_ effect: Effect, on combatant: Combatant, moveName: String? = nil) -> Bool {
         switch effect {
         case .heal: !combatant.isFainted && healAmount(for: combatant) > 0
         case .cure(let statuses): !combatant.isFainted && statuses.contains(combatant.status)
         case .boost(let stat, _): combatant.stage(for: stat) < 6
         case .catchPokemon: false
         case .revive: combatant.isFainted
+        case .critBoost: combatant.critStage == 0
+        case .mist: combatant.mistTurns == 0
+        case .restorePP(let restore):
+            !combatant.isFainted && Self.movesToRestore(restore, on: combatant, moveName: moveName).isEmpty == false
         }
+    }
+
+    /// The moves `restore` would give PP to: every move missing some for
+    /// an Elixir; for an Ether, `moveName` if it's missing some, or any
+    /// move missing some when no move is named yet.
+    static func movesToRestore(_ restore: PPRestore, on combatant: Combatant, moveName: String?) -> [String] {
+        let missing = combatant.movesMissingPP.map(\.name)
+        if restore.allMoves || moveName == nil { return missing }
+        return missing.filter { $0 == moveName }
     }
 }
 
@@ -187,7 +240,7 @@ extension BattleItem.Healing {
 
 public extension BattleItem {
     /// Every item the engine supports.
-    static let all: [BattleItem] = healingItems + statusCures + revivalItems + statBoostItems + balls
+    static let all: [BattleItem] = healingItems + statusCures + revivalItems + statBoostItems + battleBoosters + ppItems + balls
 
     /// The supported item with this PokeAPI name, if any.
     static func named(_ name: String) -> BattleItem? {
@@ -227,6 +280,8 @@ private extension BattleItem {
     static let revivalItems: [BattleItem] = [
         BattleItem(name: "revive", effects: [.revive(.half)]),
         BattleItem(name: "max-revive", effects: [.revive(.full)]),
+        BattleItem(name: "revival-herb", effects: [.revive(.full)]),
+        BattleItem(name: "max-honey", effects: [.revive(.full)]),
     ]
 
     static let statusCures: [BattleItem] = [
@@ -250,6 +305,7 @@ private extension BattleItem {
         BattleItem(name: "shalour-sable", effects: [.cure(anyStatus)]),
         BattleItem(name: "big-malasada", effects: [.cure(anyStatus)]),
         BattleItem(name: "pewter-crunchies", effects: [.cure(anyStatus)]),
+        BattleItem(name: "rage-candy-bar", effects: [.cure(anyStatus)]),
     ]
 
     static let balls: [BattleItem] = [
@@ -267,6 +323,8 @@ private extension BattleItem {
         BattleItem(name: "nest-ball", effects: [.catchPokemon(.nest)]),
         BattleItem(name: "dusk-ball", effects: [.catchPokemon(.dusk)]),
         BattleItem(name: "repeat-ball", effects: [.catchPokemon(.repeatCatch)]),
+        BattleItem(name: "sport-ball", effects: [.catchPokemon(.multiplier(1.5))]),
+        BattleItem(name: "friend-ball", effects: [.catchPokemon(.multiplier(1))]),
     ]
 
     static let statBoostItems: [BattleItem] = [
@@ -278,5 +336,19 @@ private extension BattleItem {
         BattleItem(name: "max-mushrooms", effects: ["attack", "defense", "special-attack", "special-defense", "speed"].map {
             .boost(stat: $0, stages: 1)
         }),
+        BattleItem(name: "x-accuracy", effects: [.boost(stat: "accuracy", stages: 2)]),
+    ]
+
+    static let battleBoosters: [BattleItem] = [
+        BattleItem(name: "dire-hit", effects: [.critBoost(stages: direHitStages)]),
+        BattleItem(name: "guard-spec", effects: [.mist(turns: mistTurns)]),
+    ]
+
+    static let ppItems: [BattleItem] = [
+        BattleItem(name: "ether", effects: [.restorePP(PPRestore(amount: 10, allMoves: false))]),
+        BattleItem(name: "max-ether", effects: [.restorePP(PPRestore(amount: nil, allMoves: false))]),
+        BattleItem(name: "elixir", effects: [.restorePP(PPRestore(amount: 10, allMoves: true))]),
+        BattleItem(name: "max-elixir", effects: [.restorePP(PPRestore(amount: nil, allMoves: true))]),
+        BattleItem(name: "leppa-berry", effects: [.restorePP(PPRestore(amount: 10, allMoves: false))]),
     ]
 }

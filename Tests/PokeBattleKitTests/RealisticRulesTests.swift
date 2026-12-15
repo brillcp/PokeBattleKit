@@ -190,7 +190,7 @@ struct RealisticRulesTests {
 
     @Test(
         "Moves without a modeled effect aren't battle-ready",
-        arguments: ["confuse-ray", "double-team", "sand-attack", "leech-seed", "yawn", "belly-drum", "solar-beam", "explosion"]
+        arguments: ["confuse-ray", "leech-seed", "yawn", "belly-drum", "solar-beam", "explosion"]
     )
     func unmodeledMovesExcluded(name: String) {
         #expect(!Self.move(name).isBattleReady)
@@ -198,7 +198,7 @@ struct RealisticRulesTests {
 
     @Test(
         "Modeled moves are battle-ready",
-        arguments: ["swords-dance", "thunder-wave", "toxic", "recover", "rest", "growl", "fake-out", "dynamic-punch"]
+        arguments: ["swords-dance", "thunder-wave", "toxic", "recover", "rest", "growl", "fake-out", "dynamic-punch", "double-team", "sand-attack"]
     )
     func modeledMovesIncluded(name: String) {
         #expect(Self.move(name).isBattleReady)
