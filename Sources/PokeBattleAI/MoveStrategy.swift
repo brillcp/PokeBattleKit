@@ -16,37 +16,31 @@ import PokeBattleCore
 /// ```
 ///
 /// ``adjust(pick:attacker:defender:moves:typeChart:fallback:)`` is
-/// deterministic. ``heuristicPick(attacker:defender:moves:typeChart:recentMoves:difficulty:)``
-/// is too on ``Difficulty/hard``; on the other difficulties it picks at
-/// random among the near-best moves.
+/// deterministic. ``heuristicPick(attacker:defender:moves:typeChart:recentMoves:)``
+/// picks at random among the near-best moves.
 public enum MoveStrategy {
 
     /// Move choice by
-    /// ``MoveScoring/inBattleScore(move:attacker:defender:typeChart:recentMoves:)``
-    /// at the given difficulty. Returns `nil` only if `moves` is empty.
-    ///
-    /// - ``Difficulty/hard``: the highest score; ties go to the earliest move.
-    /// - ``Difficulty/fair``: a random move among those scoring within 10%
-    ///   (and at least 3 points) of the best, weighted by score, so the AI
-    ///   varies its play between near-equal options but never throws.
-    /// - ``Difficulty/easy``: a uniformly random move among those within 35%
-    ///   of the best, so it often settles for a decent move.
+    /// ``MoveScoring/inBattleScore(move:attacker:defender:typeChart:recentMoves:)``:
+    /// a random move among those scoring within 10% (and at least 3 points)
+    /// of the best, weighted by score, so the AI varies its play between
+    /// near-equal options but never throws. Returns `nil` only if `moves`
+    /// is empty.
     public static func heuristicPick<M: MoveData>(
         attacker: Combatant,
         defender: Combatant,
         moves: [M],
         typeChart: some TypeEffectivenessProviding,
-        recentMoves: [String],
-        difficulty: Difficulty = .fair
+        recentMoves: [String]
     ) -> M? {
         var generator = SystemRandomNumberGenerator()
         return heuristicPick(
             attacker: attacker, defender: defender, moves: moves, typeChart: typeChart,
-            recentMoves: recentMoves, difficulty: difficulty, using: &generator
+            recentMoves: recentMoves, using: &generator
         )
     }
 
-    /// ``heuristicPick(attacker:defender:moves:typeChart:recentMoves:difficulty:)``
+    /// ``heuristicPick(attacker:defender:moves:typeChart:recentMoves:)``
     /// with an explicit random number generator, for reproducible tests.
     public static func heuristicPick<M: MoveData>(
         attacker: Combatant,
@@ -54,7 +48,6 @@ public enum MoveStrategy {
         moves: [M],
         typeChart: some TypeEffectivenessProviding,
         recentMoves: [String],
-        difficulty: Difficulty,
         using generator: inout some RandomNumberGenerator
     ) -> M? {
         let scored = moves.map { move in
@@ -65,18 +58,12 @@ public enum MoveStrategy {
         }
         guard let best = scored.max(by: { $0.1 < $1.1 }) else { return nil }
 
-        let window: Double
-        switch difficulty {
-        case .hard: return best.0
-        case .fair: window = 0.10
-        case .easy: window = 0.35
-        }
-        let floor = best.1 - max(abs(best.1) * window, 3)
+        let floor = best.1 - max(abs(best.1) * 0.10, 3)
         let candidates = scored.filter { $0.1 >= floor }
         guard candidates.count > 1 else { return best.0 }
 
-        // Fair weights by score above the cut-off; easy picks uniformly.
-        let weights = candidates.map { difficulty == .easy ? 1 : $0.1 - floor + 1 }
+        // Weighted by score above the cut-off.
+        let weights = candidates.map { $0.1 - floor + 1 }
         var roll = Double.random(in: 0..<weights.reduce(0, +), using: &generator)
         for (candidate, weight) in zip(candidates, weights) {
             if roll < weight { return candidate.0 }

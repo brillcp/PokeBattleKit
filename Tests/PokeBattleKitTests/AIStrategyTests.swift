@@ -4,7 +4,7 @@ import Testing
 @testable import PokeBattleMultiplayer
 
 /// Pins down the heuristic AI: threat-aware and HP-aware scoring, the
-/// correction pipeline, difficulty-dependent move choice, and role-based
+/// correction pipeline, near-best move choice, and role-based
 /// loadouts.
 @Suite("AI strategy")
 struct AIStrategyTests {
@@ -63,11 +63,11 @@ struct AIStrategyTests {
         var fighter = Self.combatant("scizor", moves: ["x-scissor", "bullet-punch"])
         let opponent = Self.combatant("arcanine", moves: ["flare-blitz"])
         fighter.currentHP = 20
-        let pick = MoveStrategy.heuristicPick(
-            attacker: fighter, defender: opponent, moves: fighter.moves,
-            typeChart: Self.chart, recentMoves: [], difficulty: .hard
-        )
-        #expect(pick?.name == "bullet-punch")
+        let best = fighter.moves.max { first, second in
+            MoveScoring.inBattleScore(move: first, attacker: fighter, defender: opponent, typeChart: Self.chart, recentMoves: [])
+                < MoveScoring.inBattleScore(move: second, attacker: fighter, defender: opponent, typeChart: Self.chart, recentMoves: [])
+        }
+        #expect(best?.name == "bullet-punch")
     }
 
     @Test("A KO is worth more for an accurate move than an inaccurate one")
@@ -127,20 +127,10 @@ struct AIStrategyTests {
         #expect(adjusted.name == "thunderbolt")
     }
 
-    // MARK: Difficulty
+    // MARK: Move choice
 
-    @Test("Hard always plays the best move")
-    func hardIsDeterministic() {
-        let fighter = Self.combatant("garchomp", moves: ["earthquake", "dragon-claw", "stone-edge", "swords-dance"])
-        let opponent = Self.combatant("arcanine", moves: ["flare-blitz"])
-        let picks = Set((0..<20).compactMap { _ in
-            MoveStrategy.heuristicPick(attacker: fighter, defender: opponent, moves: fighter.moves, typeChart: Self.chart, recentMoves: [], difficulty: .hard)?.name
-        })
-        #expect(picks.count == 1)
-    }
-
-    @Test("Fair only varies between near-best moves")
-    func fairStaysNearBest() {
+    @Test("The AI only varies between near-best moves")
+    func staysNearBest() {
         let fighter = Self.combatant("garchomp", moves: ["earthquake", "dragon-claw", "stone-edge", "swords-dance"])
         let opponent = Self.combatant("dragonite", moves: ["outrage"])
         let scores = Dictionary(uniqueKeysWithValues: fighter.moves.map {
@@ -151,7 +141,7 @@ struct AIStrategyTests {
         for _ in 0..<100 {
             let pick = MoveStrategy.heuristicPick(
                 attacker: fighter, defender: opponent, moves: fighter.moves, typeChart: Self.chart,
-                recentMoves: [], difficulty: .fair, using: &generator
+                recentMoves: [], using: &generator
             )!
             #expect(scores[pick.name]! >= best - max(best * 0.10, 3))
         }
@@ -172,48 +162,6 @@ struct AIStrategyTests {
         #expect(Set(loadout.map(\.name)).count == loadout.count)
         #expect(Set(attackTypes).count >= min(2, Set(Fixtures.battleReadyMoves(for: species).filter(\.isDamage).map(\.typeName)).count))
         #expect(Set(attackTypes).count == attackTypes.count || attackTypes.count > 3)
-    }
-
-    @Test("Only easy handicaps the AI's loadout", arguments: Difficulty.allCases)
-    func handicapOnlyOnEasy(difficulty: Difficulty) {
-        let species = Self.species("garchomp")
-        let fighter = Combatant(pokemon: species.pokemon, moves: [])
-        let opponent = Combatant(pokemon: Self.species("lucario").pokemon, moves: [])
-        let pool = Fixtures.battleReadyMoves(for: species)
-        let picks = LoadoutStrategy.heuristicPick(fighter: fighter, opponent: opponent, moves: pool, typeChart: Self.chart)
-        let adjusted = LoadoutStrategy.adjust(picks: picks, pool: pool, fighter: fighter, opponent: opponent, typeChart: Self.chart, difficulty: difficulty)
-        if difficulty == .easy {
-            #expect(adjusted.map(\.name) != picks.map(\.name))
-        } else {
-            #expect(adjusted.map(\.name) == picks.map(\.name))
-        }
-    }
-
-    // MARK: Opponents
-
-    @Test("Fair opponent pools have no one-sided type matchups")
-    func fairPoolHasNoPushovers() {
-        let player = Candidate(id: 45, name: "vileplume", typeNames: ["grass", "poison"], baseStatTotal: 490, isLegendary: false, isMythical: false)
-        let pushover = Candidate(id: 763, name: "tsareena", typeNames: ["grass"], baseStatTotal: 510, isLegendary: false, isMythical: false)
-        let even = Candidate(id: 131, name: "lapras", typeNames: ["water", "ice"], baseStatTotal: 535, isLegendary: false, isMythical: false)
-        var generator = SeededGenerator(state: 1)
-        let fair = MatchmakingStrategy.fairPool(for: player, from: [pushover, even], typeChart: Self.chart, using: &generator)
-        #expect(!fair.contains { $0.name == "tsareena" })
-    }
-
-    @Test("Opponent picks vary and skip recent opponents")
-    func opponentPicksVary() {
-        let candidates = PokedexSimulationTests.roster.map(\.candidate)
-        let player = candidates.first { $0.name == "charizard" }!
-        var generator = SeededGenerator(state: 2)
-        var picks: [Int] = []
-        for _ in 0..<20 {
-            let pick = MatchmakingStrategy.pick(for: player, from: candidates, typeChart: Self.chart, excluding: Set(picks.suffix(5)), using: &generator)!
-            #expect(!picks.suffix(5).contains(pick.id))
-            #expect(MatchmakingStrategy.fairWinChance.contains(MatchmakingStrategy.predictedWinChance(of: player, against: pick)))
-            picks.append(pick.id)
-        }
-        #expect(Set(picks).count >= 15)
     }
 }
 

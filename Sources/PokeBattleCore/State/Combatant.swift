@@ -80,9 +80,8 @@ public struct Combatant: Sendable, Codable, Hashable {
     /// - Parameters:
     ///   - rules: Level and battle length. Pass the same rules to both
     ///     sides.
-    ///   - level: This combatant's level; defaults to the rules' level. Pass
-    ///     ``BattleRules/opponentLevel(for:)`` for an AI opponent. The HP
-    ///     multiplier always comes from the rules' base level, so a level
+    ///   - level: This combatant's level; defaults to the rules' level. The
+    ///     HP multiplier always comes from the rules' base level, so a level
     ///     gap makes the higher-level side genuinely stronger.
     ///   - hpBonus: Extra multiplier on max HP, for example to give one side
     ///     a buffer. Defaults to 1.0; leave it there for an even fight.

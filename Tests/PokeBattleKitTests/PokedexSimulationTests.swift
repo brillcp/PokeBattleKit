@@ -4,16 +4,12 @@ import Testing
 @testable import PokeBattleAI
 @testable import PokeBattleMultiplayer
 
-/// AI-vs-AI battles across the whole Pokédex, with matchups picked the way
-/// the app picks them (`MatchmakingStrategy.pick`), checked for the properties
-/// every battle should have. Also generates the strength ratings in
-/// `PokemonStrength`.
+/// AI-vs-AI battles across the whole Pokédex, between random Pokémon,
+/// checked for the properties every battle should have.
 ///
-/// The "player" side plays a strong, fair game (role-based loadout, fair
-/// move choice) standing in for a good human; the opponent plays at the
-/// difficulty under test, at its difficulty level. Besides aggregate
+/// Both sides play the package's AI at the same level. Besides aggregate
 /// numbers, every turn is checked: no move that can't work is ever chosen,
-/// and on hard the AI never passes up a sure KO.
+/// and no sure KO is passed up.
 ///
 /// Every simulation is seeded, so its numbers are the same on every run.
 /// The battle simulations take a while, so they only run with
@@ -25,7 +21,6 @@ struct PokedexSimulationTests {
     struct Entry {
         let pokemon: SnapshotPokemon
         let moves: [MoveSnapshot]
-        let candidate: Candidate
     }
 
     /// Every Pokémon, with its battle-ready moves plus Struggle if none of
@@ -34,11 +29,7 @@ struct PokedexSimulationTests {
     static let roster: [Entry] = PokeAPISnapshot.pokemon.compactMap { pokemon in
         let moves = LoadoutStrategy.withFallbackAttack(PokeAPISnapshot.battleReadyMoves(for: pokemon), struggle: struggle)
         guard !moves.isEmpty else { return nil }
-        let candidate = Candidate(
-            id: pokemon.id, name: pokemon.name, typeNames: pokemon.typeNames,
-            baseStatTotal: pokemon.baseStatTotal, isLegendary: false, isMythical: false
-        )
-        return Entry(pokemon: pokemon, moves: moves, candidate: candidate)
+        return Entry(pokemon: pokemon, moves: moves)
     }
     static let byID = Dictionary(uniqueKeysWithValues: roster.map { ($0.pokemon.id, $0) })
     static let chart = Fixtures.typeChart
@@ -74,24 +65,23 @@ struct PokedexSimulationTests {
         }
     }
 
-    /// Runs `count` battles: a random player Pokémon against an opponent
-    /// picked for it as "Smart pick" does.
-    static func simulate(_ difficulty: Difficulty, count: Int, seed: UInt64, levelOffset: Int? = nil) -> Report {
+    /// Runs `count` battles: a random player Pokémon against another
+    /// random one, or against its own species (`mirror`), where neither
+    /// side should have an edge.
+    static func simulate(count: Int, seed: UInt64, mirror: Bool = false) -> Report {
         var generator = SeededGenerator(state: seed)
         var report = Report()
-        let candidates = roster.map(\.candidate)
         let rules = BattleRules.standard
-        let opponentLevel = levelOffset.map { rules.level + $0 } ?? rules.opponentLevel(for: difficulty)
         for _ in 0..<count {
             let player = roster.randomElement(using: &generator)!
-            guard let pick = MatchmakingStrategy.pick(for: player.candidate, from: candidates, typeChart: chart, using: &generator),
-                  let opponent = byID[pick.id] else { continue }
+            let opponent = mirror ? player : roster.randomElement(using: &generator)!
+            guard mirror || opponent.pokemon.id != player.pokemon.id else { continue }
             var picksReport = report
             let result = BattleSimulator.battle(
-                player: .init(pokemon: player.pokemon, movepool: player.moves, difficulty: .fair),
-                opponent: .init(pokemon: opponent.pokemon, movepool: opponent.moves, difficulty: difficulty, level: opponentLevel),
+                player: .init(pokemon: player.pokemon, movepool: player.moves),
+                opponent: .init(pokemon: opponent.pokemon, movepool: opponent.moves),
                 rules: rules, typeChart: chart, using: &generator,
-                onPick: { check($0, difficulty: $0.side == .player ? .fair : difficulty, report: &picksReport) }
+                onPick: { check($0, report: &picksReport) }
             )
             report = picksReport
             record(result, player: player, opponent: opponent, report: &report)
@@ -125,14 +115,13 @@ struct PokedexSimulationTests {
     }
 
     /// The per-turn invariants.
-    static func check(_ pick: BattleSimulator.Pick, difficulty: Difficulty, report: inout Report) {
+    static func check(_ pick: BattleSimulator.Pick, report: inout Report) {
         let (attacker, defender, move) = (pick.attacker, pick.defender, pick.move)
         report.picks[move.name, default: 0] += 1
         if !MoveScoring.isUsable(move, attacker: attacker, defender: defender, typeChart: chart),
            attacker.moves.contains(where: { MoveScoring.isUsable($0, attacker: attacker, defender: defender, typeChart: chart) }) {
             report.unusablePicks.append("\(attacker.name) used \(move.name) on \(defender.name)")
         }
-        guard difficulty == .hard else { return }
         let sureKO = attacker.moves.contains { candidate in
             (candidate.accuracy ?? 100) >= 100
                 && candidate.priority >= move.priority
@@ -156,150 +145,33 @@ struct PokedexSimulationTests {
         #expect(excluded.isEmpty, "Can't battle: \(excluded.map(\.name))")
     }
 
-    @Test("Every Pokémon has a simulated strength rating")
-    func everyoneIsRated() {
-        let unrated = Self.roster.filter { !PokemonStrength.isRated($0.pokemon.name) }
-        #expect(unrated.isEmpty, "Unrated (regenerate strength-ratings.json): \(unrated.prefix(20).map(\.pokemon.name))")
-    }
-
-    @Test("Strength ratings predict battle outcomes", .enabled(if: ProcessInfo.processInfo.environment["SIMULATE"] != nil), .timeLimit(.minutes(5)))
-    func ratingsPredictOutcomes() {
-        // Matchups the ratings call lopsided should mostly go the
-        // predicted way; this guards against stale ratings after a rule
-        // change.
-        var generator = SeededGenerator(state: 5)
-        var predicted = 0, correct = 0
-        for _ in 0..<600 {
-            let a = Self.roster.randomElement(using: &generator)!
-            let b = Self.roster.randomElement(using: &generator)!
-            let chance = MatchmakingStrategy.predictedWinChance(of: a.candidate, against: b.candidate)
-            guard abs(chance - 0.5) > 0.25 else { continue }
-            let result = BattleSimulator.battle(
-                player: .init(pokemon: a.pokemon, movepool: a.moves), opponent: .init(pokemon: b.pokemon, movepool: b.moves),
-                typeChart: Self.chart, using: &generator
-            )
-            guard let winner = result.winner else { continue }
-            predicted += 1
-            if (winner == .player) == (chance > 0.5) { correct += 1 }
-        }
-        print("Ratings called \(correct) of \(predicted) lopsided matchups correctly")
-        #expect(Double(correct) / Double(max(1, predicted)) > 0.75)
-    }
-
-    @Test("Battles across the Pokédex are healthy", .enabled(if: ProcessInfo.processInfo.environment["SIMULATE"] != nil), .timeLimit(.minutes(10)), arguments: Difficulty.allCases)
-    func healthyBattles(difficulty: Difficulty) {
-        let report = Self.simulate(difficulty, count: 500, seed: 7)
-        print("Pokédex simulation (\(difficulty), opponent \(difficulty.opponentLevelOffset) levels):\n\(report)")
+    @Test("Battles across the Pokédex are healthy", .enabled(if: ProcessInfo.processInfo.environment["SIMULATE"] != nil), .timeLimit(.minutes(10)))
+    func healthyBattles() {
+        let report = Self.simulate(count: 500, seed: 7)
+        print("Pokédex simulation:\n\(report)")
         if !report.unusablePicks.isEmpty { print("  unusable: \(report.unusablePicks.prefix(10))") }
         if !report.missedKOs.isEmpty { print("  missed KOs: \(report.missedKOs.prefix(10))") }
         if !report.emptyLoadouts.isEmpty { print("  no attack: \(report.emptyLoadouts.prefix(10))") }
         for stall in report.stalls.prefix(8) { print("  stall: \(stall)") }
 
         // Every battle: no unusable move picked, a real attack in nearly
-        // every loadout, and on hard no sure KO passed up.
+        // every loadout, and no sure KO passed up.
         #expect(report.unusablePicks.isEmpty)
         #expect(Double(report.emptyLoadouts.count) / Double(report.battles) < 0.005)
-        if difficulty == .hard { #expect(report.missedKOs.isEmpty) }
+        #expect(report.missedKOs.isEmpty)
         // Battle length: several turns, rarely over on the first exchanges,
         // never stuck.
         #expect((5.0...10.0).contains(report.averageTurns))
         #expect(report.rate { $0 <= 2 } < 0.10)
         #expect(Double(report.draws) / Double(report.battles) < 0.005)
-        // Difficulty hits its target win rate for a good player (within
-        // sampling noise of one run).
-        #expect(abs(report.playerWinRate - difficulty.targetPlayerWinRate) < 0.08)
     }
 
-    // MARK: - Generators (opt-in)
-
-    /// Finds each difficulty's opponent level offset that gives its target
-    /// win rate. Run it after changing the AI, the rules or the ratings,
-    /// then update `Difficulty.opponentLevelOffset`:
-    /// `CALIBRATE=1 swift test -c release -Xswiftc -enable-testing --filter calibrateDifficulty`
-    @Test("Calibrate difficulty level offsets", .enabled(if: ProcessInfo.processInfo.environment["CALIBRATE"] != nil))
-    func calibrateDifficulty() {
-        for difficulty in [Difficulty.easy, .hard] {
-            let offsets = difficulty == .easy ? Array(stride(from: -3, through: -12, by: -1)) : Array(stride(from: 4, through: 12, by: 1))
-            var results: [(Int, Double)] = []
-            for offset in offsets {
-                // Averaged over three samples of matchups to beat the noise.
-                let rate = [3, 7, 11].map { Self.simulate(difficulty, count: 400, seed: $0, levelOffset: offset).playerWinRate }
-                    .reduce(0, +) / 3
-                results.append((offset, rate))
-                print("CALIBRATE \(difficulty) offset \(offset): player wins \(Int((rate * 100).rounded()))%")
-            }
-            let best = results.min { abs($0.1 - difficulty.targetPlayerWinRate) < abs($1.1 - difficulty.targetPlayerWinRate) }!
-            print("CALIBRATE \(difficulty): best offset \(best.0) (\(Int((best.1 * 100).rounded()))% vs target \(Int(difficulty.targetPlayerWinRate * 100))%)")
-        }
-    }
-
-    /// Regenerates `Sources/PokeBattleAI/Resources/strength-ratings.json`.
-    /// Every Pokémon fights `GAMES` (default 80) random opponents at equal
-    /// level, both sides playing fair; the results are fitted to
-    /// Bradley-Terry strengths (an MM fit), shown on the Elo scale (mean
-    /// 1500). Run in release:
-    /// `GENERATE_RATINGS=1 swift test -c release -Xswiftc -enable-testing --filter generateStrengthRatings`
-    @Test("Generate strength ratings", .enabled(if: ProcessInfo.processInfo.environment["GENERATE_RATINGS"] != nil))
-    func generateStrengthRatings() throws {
-        let gamesPerPokemon = Int(ProcessInfo.processInfo.environment["GAMES"] ?? "") ?? 80
-        let n = Self.roster.count
-        var generator = SeededGenerator(state: 2026)
-        var wins = [Double](repeating: 0, count: n)
-        var pairs: [Int: [Int: Double]] = [:]
-        for i in 0..<n {
-            for game in 0..<gamesPerPokemon {
-                var j = Int.random(in: 0..<n, using: &generator)
-                if j == i { j = (j + 1) % n }
-                let (a, b) = game.isMultiple(of: 2) ? (i, j) : (j, i)
-                let result = BattleSimulator.battle(
-                    player: .init(pokemon: Self.roster[a].pokemon, movepool: Self.roster[a].moves),
-                    opponent: .init(pokemon: Self.roster[b].pokemon, movepool: Self.roster[b].moves),
-                    typeChart: Self.chart, using: &generator
-                )
-                pairs[a, default: [:]][b, default: 0] += 1
-                pairs[b, default: [:]][a, default: 0] += 1
-                switch result.winner {
-                case .player?: wins[a] += 1
-                case .opponent?: wins[b] += 1
-                case nil: wins[a] += 0.5; wins[b] += 0.5
-                }
-            }
-            if i % 100 == 0 { print("RATINGS \(i)/\(n)") }
-        }
-        // Bradley-Terry by minorization-maximization, with one virtual win
-        // and loss against an average (gamma 1) opponent for stability.
-        var gamma = [Double](repeating: 1, count: n)
-        for _ in 0..<200 {
-            var next = gamma
-            for i in 0..<n {
-                var denominator = 2 / (gamma[i] + 1)
-                for (j, count) in pairs[i] ?? [:] { denominator += count / (gamma[i] + gamma[j]) }
-                next[i] = (wins[i] + 1) / denominator
-            }
-            let meanLog = next.map { log10($0) }.reduce(0, +) / Double(n)
-            gamma = next.map { $0 / pow(10, meanLog) }
-        }
-        let ratings = gamma.map { 1500 + 400 * log10($0) }
-        // Least-squares fit rating ~ BST, for unrated Pokémon.
-        let bst = Self.roster.map { Double($0.pokemon.baseStatTotal) }
-        let meanX = bst.reduce(0, +) / Double(n), meanY = ratings.reduce(0, +) / Double(n)
-        let slope = zip(bst, ratings).map { ($0 - meanX) * ($1 - meanY) }.reduce(0, +)
-            / bst.map { ($0 - meanX) * ($0 - meanX) }.reduce(0, +)
-        let table = PokemonStrength.Table(
-            method: "Bradley-Terry fit of \(gamesPerPokemon) simulated fair battles per Pokémon at level \(BattleRules.standard.level), vs random opponents",
-            fit: .init(intercept: (meanY - slope * meanX).rounded(), slope: (slope * 1000).rounded() / 1000),
-            ratings: Dictionary(uniqueKeysWithValues: zip(Self.roster.map(\.pokemon.name), ratings.map { $0.rounded() }))
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/PokeBattleAI/Resources/strength-ratings.json")
-        try encoder.encode(table).write(to: url)
-        let ranked = zip(Self.roster.map(\.pokemon.name), ratings).sorted { $0.1 > $1.1 }
-        print("RATINGS wrote \(url.path)")
-        print("RATINGS top: \(ranked.prefix(10).map { "\($0.0) \(Int($0.1))" })")
-        print("RATINGS bottom: \(ranked.suffix(10).map { "\($0.0) \(Int($0.1))" })")
-        print("RATINGS fit: rating ~ \(table.fit.intercept) + \(table.fit.slope) x BST")
+    @Test("Neither side has an edge in mirror matches", .enabled(if: ProcessInfo.processInfo.environment["SIMULATE"] != nil), .timeLimit(.minutes(10)))
+    func mirrorMatchesAreEven() {
+        // A Pokémon against its own species, both sides playing the same
+        // AI: the player should win about half (within sampling noise).
+        let report = Self.simulate(count: 500, seed: 7, mirror: true)
+        print("Mirror matches: player wins \(Int((report.playerWinRate * 100).rounded()))%")
+        #expect(abs(report.playerWinRate - 0.5) < 0.08)
     }
 }

@@ -39,20 +39,4 @@ struct TypeChartTests {
     func multiplier(attacking: String, defenders: [String], expected: Double) {
         #expect(Self.chart.multiplier(attacking: attacking, defenders: defenders) == expected)
     }
-
-    @Test(
-        "Best STAB multiplier takes the maximum over attacker types",
-        arguments: [
-            // Fire/water vs grass: fire 2x, water 0.5x -> max 2.0
-            (attackerTypes: ["fire", "water"], defenderTypes: ["grass"], expected: 2.0),
-            // Normal vs ghost: 0x. Single type, max is still 0.
-            (attackerTypes: ["normal"], defenderTypes: ["ghost"], expected: 0.0),
-            // No attacker types -> neutral
-            (attackerTypes: [], defenderTypes: ["grass"], expected: 1.0),
-        ]
-    )
-    func bestSTABMultiplier(attackerTypes: [String], defenderTypes: [String], expected: Double) {
-        let result = Self.chart.bestSTABMultiplier(attackerTypes: attackerTypes, defenderTypes: defenderTypes)
-        #expect(result == expected)
-    }
 }

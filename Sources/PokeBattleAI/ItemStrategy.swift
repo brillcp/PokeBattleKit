@@ -1,25 +1,12 @@
 import Foundation
 import PokeBattleCore
 
-/// AI for items: the bag an AI opponent carries, and when it uses an item
-/// instead of a move.
+/// AI for items: when an AI side with a bag uses an item instead of a
+/// move.
 ///
-/// Each turn, call ``pick(for:in:knownMoves:typeChart:difficulty:using:)``
-/// first; when it returns `nil`, choose a move as usual with
-/// ``MoveStrategy``.
+/// Each turn, call ``pick(for:in:knownMoves:typeChart:using:)`` first; when
+/// it returns `nil`, choose a move as usual with ``MoveStrategy``.
 public enum ItemStrategy {
-
-    /// The bag an AI opponent carries at `difficulty`: nothing on
-    /// ``Difficulty/easy`` and ``Difficulty/fair``, a Full Restore and a
-    /// Hyper Potion on ``Difficulty/hard``.
-    public static func bag(for difficulty: Difficulty) -> BattleBag {
-        switch difficulty {
-        case .easy, .fair:
-            return .empty
-        case .hard:
-            return BattleBag(["full-restore": 1, "hyper-potion": 1])
-        }
-    }
 
     /// The item `side` should use this turn, or `nil` to use a move. Only
     /// items for its own Pokémon that ``BattleState/canUse(_:by:)`` allows
@@ -29,8 +16,7 @@ public enum ItemStrategy {
     /// 1. **Finish it.** No item when the attacker can surely KO this turn
     ///    without being KO'd first.
     /// 2. **Survive.** When the defender can KO the attacker this turn, or
-    ///    the attacker's HP is low (25% on easy, 35% on fair, 45% on hard),
-    ///    heal, but only with an item that leaves it able to take the
+    ///    the attacker's HP is 35% or less, heal, but only with an item that leaves it able to take the
     ///    defender's best hit. The smallest heal that brings it back above
     ///    60% (and above twice that hit), otherwise the biggest.
     /// 3. **Cure.** Sleep, freeze and paralysis always; burn when the
@@ -41,8 +27,8 @@ public enum ItemStrategy {
     ///    threat of a KO: X Speed when slower, otherwise the booster for its
     ///    attacking stat, each up to +2.
     ///
-    /// On easy the AI only follows through half the time and on fair 85%,
-    /// so it sometimes keeps attacking instead.
+    /// The AI follows through 85% of the time, so it sometimes keeps
+    /// attacking instead.
     ///
     /// - Parameter knownMoves: The opponent's moves the AI has seen, so it
     ///   judges threats like a player would; `nil` to know them all.
@@ -51,7 +37,6 @@ public enum ItemStrategy {
         in state: BattleState,
         knownMoves: Set<String>? = nil,
         typeChart: some TypeEffectivenessProviding,
-        difficulty: Difficulty,
         using generator: inout some RandomNumberGenerator
     ) -> BattleItem? {
         let items = state.bag(for: side).items.filter { $0.target == .user && state.canUse($0, by: side) }
@@ -65,40 +50,36 @@ public enum ItemStrategy {
         let surelyKOs = Double(ours.maxDamage) * 0.85 >= Double(defender.currentHP) && ours.accuracy >= 1
         if surelyKOs, outlook.weMoveFirst || !outlook.isThreatened { return nil }
 
-        guard let choice = heal(attacker: attacker, items: items, outlook: outlook, difficulty: difficulty)
+        guard let choice = heal(attacker: attacker, items: items, outlook: outlook)
                 ?? cure(attacker: attacker, defender: defender, items: items, typeChart: typeChart)
                 ?? setUp(attacker: attacker, items: items, outlook: outlook)
         else { return nil }
 
-        let followThrough: Double = switch difficulty {
-        case .easy: 0.5
-        case .fair: 0.85
-        case .hard: 1
-        }
-        guard followThrough >= 1 || Double.random(in: 0..<1, using: &generator) < followThrough else { return nil }
+        guard Double.random(in: 0..<1, using: &generator) < followThrough else { return nil }
         return choice
     }
 
-    /// ``pick(for:in:knownMoves:typeChart:difficulty:using:)`` with the
-    /// system random number generator.
+    /// ``pick(for:in:knownMoves:typeChart:using:)`` with the system random
+    /// number generator.
     public static func pick(
         for side: Side,
         in state: BattleState,
         knownMoves: Set<String>? = nil,
-        typeChart: some TypeEffectivenessProviding,
-        difficulty: Difficulty
+        typeChart: some TypeEffectivenessProviding
     ) -> BattleItem? {
         var generator = SystemRandomNumberGenerator()
-        return pick(
-            for: side, in: state, knownMoves: knownMoves,
-            typeChart: typeChart, difficulty: difficulty, using: &generator
-        )
+        return pick(for: side, in: state, knownMoves: knownMoves, typeChart: typeChart, using: &generator)
     }
 }
 
 // MARK: - Private
 
 private extension ItemStrategy {
+    /// How often the AI uses the item it settles on.
+    static let followThrough = 0.85
+    /// The HP share at or below which it heals even when not threatened.
+    static let healThreshold = 0.35
+
     static func attackBooster(for fighter: Combatant) -> String {
         let attacks = fighter.moves.filter { $0.isDamage && $0.damageClassKind != .status }
         let physical = attacks.filter { $0.damageClassKind == .physical }.count
@@ -110,16 +91,10 @@ private extension ItemStrategy {
     static func heal(
         attacker: Combatant,
         items: [BattleItem],
-        outlook: MoveScoring.Outlook,
-        difficulty: Difficulty
+        outlook: MoveScoring.Outlook
     ) -> BattleItem? {
-        let threshold: Double = switch difficulty {
-        case .easy: 0.25
-        case .fair: 0.35
-        case .hard: 0.45
-        }
         let hpFraction = Double(attacker.currentHP) / Double(max(1, attacker.maxHP))
-        guard outlook.isThreatened || hpFraction <= threshold else { return nil }
+        guard outlook.isThreatened || hpFraction <= healThreshold else { return nil }
 
         let heals = items
             .map { ($0, $0.healAmount(for: attacker)) }

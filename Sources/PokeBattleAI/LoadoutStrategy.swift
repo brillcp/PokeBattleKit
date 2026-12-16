@@ -6,15 +6,12 @@ import PokeBattleCore
 /// 2. `heuristicPick` returns a complete loadout; use it directly, or as the
 ///    fallback when an external picker is unavailable or returns junk.
 /// 3. `fill` pads a partial external pick up to 4.
-/// 4. `adjust` applies the difficulty handicap (only on easy).
 ///
 /// All candidates are ranked with
 /// ``MoveScoring/score(move:fighter:opponent:typeChart:)`` against the
 /// specific opponent, so loadouts are tailored to the matchup. Pass moves
 /// already filtered with ``MoveData/isBattleReady``. Everything here is
-/// deterministic except `adjust`, which picks its replacement at random
-/// (from the generator passed to
-/// ``adjust(picks:pool:fighter:opponent:typeChart:difficulty:using:)``).
+/// deterministic.
 public enum LoadoutStrategy {
 
     /// Up to `limit` moves, chosen to cover every role and returned
@@ -56,8 +53,7 @@ public enum LoadoutStrategy {
     ///
     /// No two attacks share a type, so the set has coverage instead of
     /// three ways to do the same thing. Slots that can't be filled by role
-    /// are topped up from the best-scoring leftovers. For the AI side, pass
-    /// the result through ``adjust(picks:pool:fighter:opponent:typeChart:difficulty:)``.
+    /// are topped up from the best-scoring leftovers.
     public static func heuristicPick<M: MoveData>(
         fighter: Combatant,
         opponent: Combatant,
@@ -93,59 +89,6 @@ public enum LoadoutStrategy {
     public static func withFallbackAttack<M: MoveData>(_ moves: [M], struggle: M?) -> [M] {
         guard !moves.contains(where: \.isDamage), let struggle else { return moves }
         return moves + [struggle]
-    }
-
-    /// Difficulty handicap for an AI loadout.
-    ///
-    /// On ``Difficulty/fair`` and ``Difficulty/hard`` the loadout is
-    /// returned unchanged. On ``Difficulty/easy`` its strongest damaging
-    /// move is swapped for a deliberately weaker one from `pool`, which
-    /// gives the player openings without making the AI obviously bad (it
-    /// keeps its other attacks). Swapping the strongest rather than the
-    /// weakest matters: the AI rarely uses its weakest attack, so losing it
-    /// changes nothing. The replacement:
-    /// - is a damaging move not already in the loadout that can hit the
-    ///   opponent,
-    /// - deals less than 55% of the loadout's best estimated damage,
-    /// - is drawn at random from the weaker half of such moves, so the AI
-    ///   isn't handicapped the same way every time.
-    ///
-    /// Returns `picks` unchanged if it has fewer than two damaging moves
-    /// (the AI keeps its main attack) or `pool` has no suitable
-    /// replacement.
-    ///
-    /// Uses the system random number generator; see
-    /// ``adjust(picks:pool:fighter:opponent:typeChart:difficulty:using:)``
-    /// for reproducible handicaps.
-    public static func adjust<M: MoveData>(
-        picks: [M],
-        pool: [M],
-        fighter: Combatant,
-        opponent: Combatant,
-        typeChart: some TypeEffectivenessProviding,
-        difficulty: Difficulty = .fair
-    ) -> [M] {
-        var generator = SystemRandomNumberGenerator()
-        return adjust(
-            picks: picks, pool: pool, fighter: fighter, opponent: opponent,
-            typeChart: typeChart, difficulty: difficulty, using: &generator
-        )
-    }
-
-    /// ``adjust(picks:pool:fighter:opponent:typeChart:difficulty:)`` with an
-    /// explicit random number generator for the replacement draw, for
-    /// reproducible tests and simulations.
-    public static func adjust<M: MoveData>(
-        picks: [M],
-        pool: [M],
-        fighter: Combatant,
-        opponent: Combatant,
-        typeChart: some TypeEffectivenessProviding,
-        difficulty: Difficulty,
-        using generator: inout some RandomNumberGenerator
-    ) -> [M] {
-        guard difficulty == .easy else { return picks }
-        return handicap(picks, pool: pool, fighter: fighter, opponent: opponent, typeChart: typeChart, using: &generator)
     }
 }
 
@@ -241,39 +184,5 @@ private extension LoadoutStrategy {
             }
         }
         return out
-    }
-
-    static func handicap<M: MoveData>(
-        _ loadout: [M],
-        pool: [M],
-        fighter: Combatant,
-        opponent: Combatant,
-        typeChart: some TypeEffectivenessProviding,
-        using generator: inout some RandomNumberGenerator
-    ) -> [M] {
-        let damageMoves = loadout.enumerated().filter { $0.element.isDamage }
-        guard damageMoves.count >= 2 else { return loadout }
-
-        func dmg(_ move: some MoveData) -> Int {
-            DamageCalculator.estimateDamage(move: move, attacker: fighter, defender: opponent, typeChart: typeChart)
-        }
-
-        guard let strongest = damageMoves.max(by: { dmg($0.element) < dmg($1.element) }) else { return loadout }
-        let bestDmg = max(1, damageMoves.map { dmg($0.element) }.max() ?? 1)
-        let threshold = Int(Double(bestDmg) * 0.55)
-        let used = Set(loadout.map(\.name))
-
-        let candidates = pool
-            .filter { $0.isDamage && !used.contains($0.name) }
-            .filter { typeChart.multiplier(attacking: $0.typeName, defenders: opponent.typeNames) > 0 }
-            .filter { dmg($0) > 0 && dmg($0) < threshold }
-            .sorted { dmg($0) < dmg($1) }
-
-        let bottomHalf = candidates.prefix(max(1, candidates.count / 2))
-        guard let replacement = bottomHalf.randomElement(using: &generator) else { return loadout }
-
-        var result = loadout
-        result[strongest.offset] = replacement
-        return result
     }
 }

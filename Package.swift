@@ -12,11 +12,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "PokeBattleCore"),
-        .target(
-            name: "PokeBattleAI",
-            dependencies: ["PokeBattleCore"],
-            resources: [.copy("Resources/strength-ratings.json")]
-        ),
+        .target(name: "PokeBattleAI", dependencies: ["PokeBattleCore"]),
         .target(name: "PokeBattleMultiplayer", dependencies: ["PokeBattleCore"]),
         .target(
             name: "PokeBattleKit",

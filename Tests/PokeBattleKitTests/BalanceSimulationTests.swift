@@ -70,9 +70,6 @@ struct BalanceSimulationTests {
     /// How a side is set up, so the report can model the app's choices.
     struct Setup {
         var playerHPBonus = 1.0
-        var difficulty: Difficulty = .fair
-        /// Overrides the difficulty's level offset, for calibration.
-        var opponentLevelOffset: Int? = nil
     }
 
     static let maxTurns = 50
@@ -113,34 +110,27 @@ struct BalanceSimulationTests {
         // Loadouts are chosen against the other side's bare stats, as in the
         // app, where the moves aren't known yet.
         let rules = BattleRules.standard
-        let opponentLevel = setup.opponentLevelOffset.map { rules.level + $0 }
-            ?? rules.opponentLevel(for: setup.difficulty)
         let playerProbe = Combatant(pokemon: player.pokemon, moves: [], rules: rules)
-        let opponentProbe = Combatant(pokemon: opponent.pokemon, moves: [], rules: rules, level: opponentLevel)
+        let opponentProbe = Combatant(pokemon: opponent.pokemon, moves: [], rules: rules)
         let playerMoves = LoadoutStrategy.heuristicPick(
             fighter: playerProbe, opponent: opponentProbe, moves: playerPool, typeChart: chart
         )
-        let opponentMoves = LoadoutStrategy.adjust(
-            picks: LoadoutStrategy.heuristicPick(
-                fighter: opponentProbe, opponent: playerProbe, moves: opponentPool, typeChart: chart
-            ),
-            pool: opponentPool, fighter: opponentProbe, opponent: playerProbe, typeChart: chart,
-            difficulty: setup.difficulty, using: &generator
+        let opponentMoves = LoadoutStrategy.heuristicPick(
+            fighter: opponentProbe, opponent: playerProbe, moves: opponentPool, typeChart: chart
         )
 
         var engine = BattleEngine(
             state: BattleState(
                 player: Combatant(pokemon: player.pokemon, moves: playerMoves, rules: rules, hpBonus: setup.playerHPBonus),
-                opponent: Combatant(pokemon: opponent.pokemon, moves: opponentMoves, rules: rules, level: opponentLevel)
+                opponent: Combatant(pokemon: opponent.pokemon, moves: opponentMoves, rules: rules)
             ),
             typeChart: chart
         )
 
         var history: [Side: [String]] = [.player: [], .opponent: []]
         for turn in 1...maxTurns {
-            // The player side stands in for a competent human: always fair.
-            let playerMove = pick(for: .player, engine: engine, history: history[.player, default: []], difficulty: .fair, using: &generator)
-            let opponentMove = pick(for: .opponent, engine: engine, history: history[.opponent, default: []], difficulty: setup.difficulty, using: &generator)
+            let playerMove = pick(for: .player, engine: engine, history: history[.player, default: []], using: &generator)
+            let opponentMove = pick(for: .opponent, engine: engine, history: history[.opponent, default: []], using: &generator)
             for move in [playerMove, opponentMove] {
                 report.picksByCategory[move.loadoutCategory, default: 0] += 1
             }
@@ -161,7 +151,6 @@ struct BalanceSimulationTests {
         for side: Side,
         engine: BattleEngine,
         history: [String],
-        difficulty: Difficulty,
         using generator: inout some RandomNumberGenerator
     ) -> MoveSnapshot {
         let chart = Fixtures.typeChart
@@ -171,7 +160,7 @@ struct BalanceSimulationTests {
         let struggle = Fixtures.moves["tackle"]!
         guard let pick = MoveStrategy.heuristicPick(
             attacker: attacker, defender: defender, moves: moves, typeChart: chart,
-            recentMoves: Array(history.suffix(4)), difficulty: difficulty, using: &generator
+            recentMoves: Array(history.suffix(4)), using: &generator
         ) else { return struggle }
         let fallback = DamageCalculator.strongestMove(
             attacker: attacker, defender: defender, moves: moves, typeChart: chart
@@ -206,10 +195,10 @@ struct BalanceSimulationTests {
 
     // MARK: - Tests
 
-    @Test("Fair AI-vs-AI battles are balanced", .timeLimit(.minutes(5)), arguments: [Difficulty.fair])
-    func fairBattlesAreBalanced(difficulty: Difficulty) {
-        let report = Self.simulate(Setup(difficulty: difficulty), repeats: 6, seed: 11)
-        print("Balance report (\(difficulty)):\n\(report)")
+    @Test("AI-vs-AI battles are balanced", .timeLimit(.minutes(5)))
+    func battlesAreBalanced() {
+        let report = Self.simulate(Setup(), repeats: 6, seed: 11)
+        print("Balance report:\n\(report)")
 
         // Both sides use the same AI and nobody gets a handicap, so neither
         // side should have an edge.
@@ -226,14 +215,5 @@ struct BalanceSimulationTests {
         // The AI doesn't just spam attacks: support moves get used.
         #expect(report.share("DMG") < 0.97)
         #expect(report.share("DMG") > 0.70)
-    }
-
-    @Test("Easy favours the player and hard the AI", .timeLimit(.minutes(5)))
-    func difficultyOrdering() {
-        let easy = Self.simulate(Setup(difficulty: .easy), repeats: 2, seed: 13)
-        let hard = Self.simulate(Setup(difficulty: .hard), repeats: 2, seed: 17)
-        print("Difficulty ordering: easy player wins \(Int((easy.playerWinRate * 100).rounded()))%, hard \(Int((hard.playerWinRate * 100).rounded()))%")
-        #expect(easy.playerWinRate > 0.5)
-        #expect(hard.playerWinRate < 0.5)
     }
 }

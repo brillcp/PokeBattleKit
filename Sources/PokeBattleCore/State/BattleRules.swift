@@ -2,10 +2,9 @@
 ///
 /// Nothing about battle length is a fixed constant: it follows from two
 /// design choices.
-/// - ``level``: the player's level, and the base level both sides' HP is
-///   scaled from. PokeBattleAI varies the AI opponent's level with its
-///   difficulty (`opponentLevel(for:)`). Stats and damage use the main-series
-///   formulas at each combatant's level.
+/// - ``level``: the base level both sides' HP is scaled from, and the
+///   level a combatant fights at unless it's given its own. Stats and
+///   damage use the main-series formulas at each combatant's level.
 /// - ``referenceHitsToKO``: how many hits of a *reference attack* it should
 ///   take to knock out a *reference Pokémon*. The reference is an 80-power
 ///   same-type attack between two Pokémon with a base of 80 in every stat,

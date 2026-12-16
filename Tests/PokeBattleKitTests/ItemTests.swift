@@ -53,7 +53,24 @@ struct ItemTests {
         against opponent: Combatant = ItemTests.fighter(),
         bag: [String: Int],
         itemsPerBattle: Int? = 3,
-        wild: WildEncounter? = nil
+        wild: WildEncounter? = nil,
+        followingThrough: Bool = true
+    ) -> BattleItem? {
+        // A low roll always follows through; a high one never does.
+        var low = LowRollGenerator()
+        var high = HighRollGenerator()
+        return followingThrough
+            ? aiPick(ai, against: opponent, bag: bag, itemsPerBattle: itemsPerBattle, wild: wild, using: &low)
+            : aiPick(ai, against: opponent, bag: bag, itemsPerBattle: itemsPerBattle, wild: wild, using: &high)
+    }
+
+    static func aiPick(
+        _ ai: Combatant,
+        against opponent: Combatant,
+        bag: [String: Int],
+        itemsPerBattle: Int?,
+        wild: WildEncounter?,
+        using generator: inout some RandomNumberGenerator
     ) -> BattleItem? {
         ItemStrategy.pick(
             for: .player,
@@ -62,7 +79,7 @@ struct ItemTests {
                 rules: BattleRules(itemsPerBattle: itemsPerBattle), wild: wild
             ),
             typeChart: EngineTests.chart,
-            difficulty: .hard
+            using: &generator
         )
     }
 
@@ -252,11 +269,12 @@ struct ItemTests {
 
     // MARK: AI
 
-    @Test("Only a hard AI carries items")
-    func aiBag() {
-        #expect(ItemStrategy.bag(for: .easy).isEmpty)
-        #expect(ItemStrategy.bag(for: .fair).isEmpty)
-        #expect(ItemStrategy.bag(for: .hard).itemNames == ["full-restore", "hyper-potion"])
+    @Test("The AI sometimes keeps attacking instead of using an item")
+    func aiFollowThrough() {
+        var ai = Self.fighter()
+        ai.currentHP = ai.maxHP / 5
+        #expect(Self.aiPick(ai, bag: ["hyper-potion": 1]) != nil)
+        #expect(Self.aiPick(ai, bag: ["hyper-potion": 1], followingThrough: false) == nil)
     }
 
     @Test("Items past the per-battle limit fail and stay in the bag")
@@ -439,4 +457,9 @@ struct OutsideBattleItemTests {
         )
         #expect(!state.canUse(ItemTests.item("revive"), by: .player))
     }
+}
+
+/// Always returns zero, so `Double.random(in: 0..<1)` is 0.
+struct LowRollGenerator: RandomNumberGenerator {
+    mutating func next() -> UInt64 { 0 }
 }

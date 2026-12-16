@@ -6,7 +6,7 @@ Used in [PokedexUI](https://github.com/brillcp/pokedexui). Written by [Viktor Gi
 ## Features
 
 - **Type chart**: full Gen I-VIII effectiveness matchups via `TypeChart` (conforms to `TypeEffectivenessProviding`)
-- **Main-series stats**: combatants use the main-series stat formulas with perfect IVs, no EVs and a neutral nature, at `BattleRules.level` (50 by default). The AI opponent's level varies with the `Difficulty` (see [AI strategies](#ai-strategies))
+- **Main-series stats**: combatants use the main-series stat formulas with perfect IVs, no EVs and a neutral nature, at `BattleRules.level` (50 by default) or a combatant's own level
 - **Battle bulk**: max HP is scaled so a reference attack takes `BattleRules.referenceHitsToKO` hits (12 by default, about 4x real-game HP) while each hit stays real-game size, so a one-on-one fight without switching lasts several turns instead of one or two. Healing, Rest, and burn and poison damage use the real HP (`baseMaxHP`), so they keep their real-game size relative to attacks. Use `BattleRules.realGameHP` for real-game HP
 - **Damage calculator**: Gen-V+ formula with STAB, uncapped type effectiveness (4x weaknesses hit 4x), crits that ignore unfavourable stat stages at the games' crit stages (1 in 24, 1 in 8, 1 in 2, always: raised by high-crit moves and Dire Hit), burn penalty, stat stages, and multi-hit moves (`DamageCalculator`)
 - **Battle engine**: turn-based 1v1 combat with move priority and stage-adjusted speed, stat stages (with "won't go any higher/lower" at ±6), accuracy and evasion stages with the games' hit chance (`BattleEngine.hitChance(of:attacker:defender:)`: Sand Attack, Double Team), PP (each use spends one, a miss too; a move out of PP becomes Struggle), Mist from Guard Spec, flinching, status effects (paralysis, burn, poison, Toxic's escalating poison, sleep for 1-3 turns) with type immunities (Electric can't be paralyzed, Fire can't be burned, Poison/Steel can't be poisoned, Thunder Wave fails on Ground), 2-5 hit moves, Fake Out on the first turn only, recharge, and faint detection (`BattleEngine`)
@@ -16,15 +16,13 @@ Used in [PokedexUI](https://github.com/brillcp/pokedexui). Written by [Viktor Gi
 - **Every Pokémon can battle**: forms with tiny PokeAPI learnsets use their base species' (`PokemonForms`), and `LoadoutStrategy.withFallbackAttack` adds Struggle (typeless, quarter-HP recoil) when nothing else can attack
 - **Species-specific moves**: `SpeciesMoveRules` resolves moves that depend on their user before the engine or AI uses them: Ivy Cudgel takes Ogerpon's mask type, Raging Bull the Paldean Tauros breed type, Aura Wheel Morpeko's mode, Revelation Dance/Judgment/Multi-Attack the user's type, and Tera Blast only lowers its user's stats for Stellar Terapagos
 - **Data-driven stat changes**: who a move's stat changes hit comes from PokeAPI's move `target` and `meta.category`, so Close Combat lowers its user's defences and Crunch the target's
-- **AI strategies**: scoring, heuristic picking, and post-pick corrections for three decisions, all with a `Difficulty` (`.easy`, `.fair` (default), `.hard`):
+- **AI strategies**: scoring, heuristic picking, and post-pick corrections for two decisions:
   - `MoveScoring` + `MoveStrategy`: in-battle move selection that values every move in HP of damage, including boosts, statuses and heals, and is aware of KO and speed threats
-  - `LoadoutStrategy`: role-based 4-move loadouts (two attack types, then status/boost/heal or coverage), shortlisting, filling, and an easy-mode handicap
-  - `MatchmakingStrategy` + `Candidate`: fair matchups by simulated strength (`PokemonStrength`) and type matchup, and a weighted random pick favouring tense matchups. Fairness is symmetric, so it picks an opponent for a player or a player for an opponent
-- **Strength ratings** (`PokemonStrength`): an Elo-style rating for every Pokémon from simulated battles under these rules (shipped as `strength-ratings.json`), with a BST-based estimate for anything unrated
+  - `LoadoutStrategy`: role-based 4-move loadouts (two attack types, then status/boost/heal or coverage), shortlisting and filling
 - **Progression**: the main games' six growth rates (`GrowthRate`), the Gen V experience formula with a tunable multiplier (`Experience`), level-ups that report the levels gained (`LevelProgress`), level-up learnsets merged across games (`Learnset`), evolution by level (`LevelEvolution`), wild levels from a species alone (`WildLevel`), a raised Pokémon's level, learned and carried moves (`TrainedPokemon`), and prize money for a win (`PrizeMoney`) (see [Progression](#progression))
 - **Battles between two devices**: `PeerBattle` runs the host-authoritative turn protocol (commit, resolve, replay, with stale messages ignored) over any transport, `BattleMessage` is the wire format, and `Event.mirrored` flips a round's events to the other device's side (see [Battles between two devices](#battles-between-two-devices))
 - **PokeAPI decoding, no networking**: `PokeAPIMove` and `PokeAPIType` decode PokeAPI's `/move` and `/type` responses, and `Move(pokeAPI:)` and `TypeChart(pokeAPI:)` turn them into the catalogue. Fetching and caching are the app's job (see [Loading the catalogue](#loading-the-catalogue))
-- **Three modules**: `PokeBattleCore` (state, engine, items, catching, type chart), `PokeBattleAI` (strategies and strength ratings) and `PokeBattleMultiplayer` (the two-device protocol); `import PokeBattleKit` brings in all three
+- **Three modules**: `PokeBattleCore` (state, engine, items, catching, type chart), `PokeBattleAI` (strategies) and `PokeBattleMultiplayer` (the two-device protocol); `import PokeBattleKit` brings in all three
 - **Protocol-driven**: `MoveData`, `PokemonData`, and `TypeEffectivenessProviding` let consumers use their own model types
 - **Swift 6 concurrency-safe**: value-type, `Sendable` engine and state, and no global state (see [Concurrency](#concurrency))
 
@@ -81,12 +79,12 @@ Each side can bring a bag of items (`BattleBag`, any number of each) and use one
 ```swift
 let state = BattleState(player: player, opponent: opponent,
                         playerBag: BattleBag(["hyper-potion": 2, "full-heal": 1]),
-                        opponentBag: ItemStrategy.bag(for: .hard),
+                        opponentBag: BattleBag(["full-restore": 1]),
                         rules: .standard)
 var engine = BattleEngine(state: state, typeChart: typeChart)
 
 let aiAction: BattleAction<Move> = ItemStrategy.pick(
-    for: .opponent, in: engine.state, typeChart: typeChart, difficulty: .hard
+    for: .opponent, in: engine.state, typeChart: typeChart
 ).map { .item($0) } ?? .move(flamethrower)
 let events = engine.resolveRound(player: .item(BattleItem.named("hyper-potion")!), opponent: aiAction)
 // .usedItem, then .healed / .statusCured / .statChanged / .statAtLimit / .gettingPumped / .mistStarted / .ppRestored;
@@ -167,17 +165,9 @@ if case .turn(let turn) = message { await perform(battle.receive(turn)) }
 
 ### AI strategies
 
-The AI layer is rule-based. Scoring is deterministic; picking depends on the `Difficulty`:
+The AI layer is rule-based. Scoring is deterministic; the move pick is a weighted random choice among the moves scoring within 10% of the best, so the AI plays well without being predictable, and the correction pipeline (`MoveStrategy.adjust`) then makes sure it never picks a move that can't work and never passes up a sure KO. With a bag, `ItemStrategy.pick` decides first whether to use an item instead (85% of the time once it settles on one).
 
-| Difficulty | Opponent level | Loadout | Move choice |
-| --- | --- | --- | --- |
-| `.easy` | 6 below the player | Strongest attack swapped for a weak one | Random among moves within 35% of the best |
-| `.fair` (default) | Same as the player | No handicap | Weighted random among moves within 10% of the best |
-| `.hard` | 7 above the player | No handicap | Always the best-scoring move |
-
-The level gaps (`Difficulty.opponentLevelOffset`, applied with `BattleRules.opponentLevel(for:)`) are calibrated with the balance simulation so a good player wins about 90% / 50% / 20% of battles (`Difficulty.targetPlayerWinRate`); a test keeps them there.
-
-Everything that rolls takes a `using:` random number generator: the engine (`BattleEngine.resolveRound`, `DamageCalculator.computeDamage`), the AI (`MoveStrategy.heuristicPick`, `LoadoutStrategy.adjust`, `MatchmakingStrategy.pick`) and the test suite's `BattleSimulator`, so a seeded simulation replays exactly. Overloads without it use the system generator.
+Everything that rolls takes a `using:` random number generator: the engine (`BattleEngine.resolveRound`, `DamageCalculator.computeDamage`), the AI (`MoveStrategy.heuristicPick`, `ItemStrategy.pick`) and the test suite's `BattleSimulator`, so a seeded simulation replays exactly. Overloads without it use the system generator.
 
 ```swift
 let chart = typeChart
@@ -188,10 +178,10 @@ let score = MoveScoring.inBattleScore(
     typeChart: chart, recentMoves: ["thunderbolt", "ice-beam"]
 )
 
-// Heuristic move pick (fair by default)
+// Heuristic move pick
 let pick = MoveStrategy.heuristicPick(
     attacker: player, defender: opponent, moves: loadout, typeChart: chart,
-    recentMoves: [], difficulty: .fair
+    recentMoves: []
 )
 
 // Reason only with the moves the player has revealed so far
@@ -201,12 +191,6 @@ let scouted = player.knowing(onlyMoves: ["thunderbolt"])
 let loadout = LoadoutStrategy.heuristicPick(
     fighter: opponent, opponent: player, moves: fullMovePool, typeChart: chart
 )
-
-// Pick a fair opponent (by simulated strength), skipping recent ones
-let opponent = MatchmakingStrategy.pick(
-    for: playerCandidate, from: candidates, typeChart: chart, excluding: recentIDs
-)
-let chance = MatchmakingStrategy.predictedWinChance(of: playerCandidate, against: opponent!)
 ```
 
 ### Tuning weights
@@ -234,7 +218,7 @@ PokeBattleKit builds in the **Swift 6 language mode**, so data-race safety is ch
 | `BattleEngine`, `BattleState`, `Combatant`, `Event`, `Move`, `TypeChart` | `Sendable` value types | Copy freely between actors; mutate a local `var engine` |
 | `PokeAPIMove`, `PokeAPIType` | `Sendable` decodable structs | Decode on any task, so a client can fetch moves in parallel |
 
-The AI strategies (`MoveScoring`, `MoveStrategy`, `LoadoutStrategy`, `MatchmakingStrategy`) are pure static functions over `Sendable` inputs, so they can run on any actor, including off the main thread for heavy pool scoring.
+The AI strategies (`MoveScoring`, `MoveStrategy`, `LoadoutStrategy`) are pure static functions over `Sendable` inputs, so they can run on any actor, including off the main thread for heavy pool scoring.
 
 ## Testing
 
@@ -253,14 +237,7 @@ SIMULATE=1 swift test -c release -Xswiftc -enable-testing --filter "PokedexSimul
 The suite runs against an offline snapshot of all of PokeAPI (`Tests/PokeBattleKitTests/Resources/pokeapi-snapshot.json`; refresh with `python3 Scripts/fetch_pokeapi_snapshot.py`), so battle quality is checked for every move and every Pokémon, not just the battles someone plays:
 
 - `MoveCatalogAuditTests` decodes every move through the package's own PokeAPI decoding and fails if any value the engine reads is unknown, or if a learnable move with an unusual mechanic isn't explicitly modeled, approximated (`MoveClassification.approximations`) or excluded. It prints a catalogue report.
-- `PokedexSimulationTests` runs AI-vs-AI battles across the whole Pokédex, with opponents picked by `MatchmakingStrategy.pick` as an app would, and checks every battle: no unusable move picked, a real attack in every loadout, no sure KO passed up on hard, several turns per battle, no stalls, each difficulty's target win rate, and that the strength ratings still predict outcomes.
-
-After changing the rules or the AI, regenerate the ratings, then recalibrate the difficulty level gaps (both run in release; a few minutes each):
-
-```sh
-GENERATE_RATINGS=1 swift test -c release -Xswiftc -enable-testing --filter generateStrengthRatings
-CALIBRATE=1 swift test -c release -Xswiftc -enable-testing --filter calibrateDifficulty
-```
+- `PokedexSimulationTests` runs AI-vs-AI battles across the whole Pokédex between random Pokémon, and checks every battle: no unusable move picked, a real attack in every loadout, no sure KO passed up, several turns per battle and no stalls. Mirror matches (a Pokémon against its own species) check that neither side has an edge.
 - `BalanceSimulationTests` is the quick version over 24 hand-picked fixture Pokémon.
 
 ## Modernization
@@ -281,7 +258,7 @@ Sources/
     PokeAPI/                PokeAPIMove, PokeAPIType (decoding only)
     Protocols/              MoveData, PokemonData, TypeEffectivenessProviding
     TypeChart/              TypeChart, TypeMatchup
-  PokeBattleAI/             Difficulty, MoveScoring (+Weights, +Outlook, +Damage, +Effects), MoveStrategy, ItemStrategy, LoadoutStrategy, MatchmakingStrategy, PokemonStrength, strength-ratings.json
+  PokeBattleAI/             MoveScoring (+Weights, +Outlook, +Damage, +Effects), MoveStrategy, ItemStrategy, LoadoutStrategy
   PokeBattleMultiplayer/    PeerBattle (two-device turn protocol), BattleMessage, TurnMessage, ChallengePayload
   PokeBattleKit/            Umbrella module re-exporting the three
 Tests/PokeBattleKitTests/

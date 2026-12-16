@@ -23,7 +23,7 @@ import PokeBattleCore
 /// Scores are deterministic: damage comes from
 /// ``DamageCalculator/estimateDamage(move:attacker:defender:typeChart:)``.
 /// The randomness in move choice lives in
-/// ``MoveStrategy/heuristicPick(attacker:defender:moves:typeChart:recentMoves:difficulty:)``.
+/// ``MoveStrategy/heuristicPick(attacker:defender:moves:typeChart:recentMoves:)``.
 public enum MoveScoring {
 
     /// Score of `move` for `fighter` against `opponent` in the current

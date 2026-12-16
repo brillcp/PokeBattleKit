@@ -184,10 +184,9 @@ extension EngineTests {
     static func replay(_ player: Fixtures.Species, _ opponent: Fixtures.Species, seed: UInt64) -> Replay {
         var generator = SeededGenerator(state: seed)
         var picks: [String] = []
-        // Easy on the opponent, so the loadout handicap's draw is covered too.
         let result = BattleSimulator.battle(
             player: .init(pokemon: player.pokemon, movepool: Fixtures.battleReadyMoves(for: player)),
-            opponent: .init(pokemon: opponent.pokemon, movepool: Fixtures.battleReadyMoves(for: opponent), difficulty: .easy),
+            opponent: .init(pokemon: opponent.pokemon, movepool: Fixtures.battleReadyMoves(for: opponent)),
             typeChart: Fixtures.typeChart, using: &generator,
             onPick: { picks.append("\($0.side) \($0.move.name) \($0.attacker.currentHP)/\($0.defender.currentHP)") }
         )
